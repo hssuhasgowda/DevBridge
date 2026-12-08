@@ -1,9 +1,9 @@
 
 from sqlalchemy import inspect
 
-from backend.app.core.database import Base, engine
-from backend.app.models.project import Project
+from backend.app.core.database import engine
 from backend.app.models.implementation_record import ImplementationRecord
+from backend.app.models.project import Project
 
 
 def verify_schema():

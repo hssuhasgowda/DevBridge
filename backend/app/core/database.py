@@ -1,24 +1,13 @@
 
-from sqlalchemy import URL, create_engine
-from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from collections.abc import Generator
 
-from backend.app.core.config import settings
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
 
+from backend.app.core.database_base import Base  # noqa: F401  (re-exported)
+from backend.app.core.database_config import build_database_url
 
-# Validate required database configuration.
-if not settings.DB_PASSWORD:
-    raise RuntimeError("DB_PASSWORD is missing from the .env file")
-
-
-# Build the PostgreSQL connection URL.
-DATABASE_URL = URL.create(
-    drivername="postgresql+psycopg",
-    username=settings.DB_USER,
-    password=settings.DB_PASSWORD,
-    host=settings.DB_HOST,
-    port=settings.DB_PORT,
-    database=settings.DB_NAME,
-)
+DATABASE_URL = build_database_url()
 
 
 # Create the database engine.
@@ -36,13 +25,9 @@ SessionLocal = sessionmaker(
 )
 
 
-# Base class for SQLAlchemy ORM models.
-class Base(DeclarativeBase):
-    pass
-
-
-# FastAPI database session dependency.
-def get_db():
+# FastAPI owns the request-scoped session lifecycle. The Unit of Work owns
+# transaction completion; closing a session also releases any read transaction.
+def get_db() -> Generator[Session]:
     db: Session = SessionLocal()
 
     try:

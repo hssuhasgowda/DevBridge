@@ -1,11 +1,12 @@
 
 from backend.app.core.config import settings
-from backend.app.repositories.knowledge_repository import KnowledgeRepository
+from backend.app.core.unit_of_work import SqlAlchemyUnitOfWork
 from backend.app.schemas.knowledge_schema import (
     CreateKnowledgeRequest,
-    UpdateKnowledgeRequest,
     KnowledgeResponse,
+    UpdateKnowledgeRequest,
 )
+from backend.app.services.exceptions import DefaultProjectNotFoundError
 
 
 class KnowledgeNotFoundError(Exception):
@@ -14,24 +15,31 @@ class KnowledgeNotFoundError(Exception):
 
 class KnowledgeService:
 
-    def __init__(self, repository: KnowledgeRepository):
-        self.repository = repository
+    def __init__(self, uow: SqlAlchemyUnitOfWork):
+        self.uow = uow
 
     def create_knowledge(
         self,
         request: CreateKnowledgeRequest
     ) -> KnowledgeResponse:
 
-        knowledge_data = request.model_dump()
-        knowledge_data["project_id"] = settings.DEFAULT_PROJECT_ID
+        with self.uow.transaction():
+            project_id = self.uow.projects.get_active_id_by_name(
+                settings.DEFAULT_PROJECT_NAME
+            )
+            if project_id is None:
+                raise DefaultProjectNotFoundError
 
-        record = self.repository.add(knowledge_data)
+            knowledge_data = request.model_dump()
+            knowledge_data["project_id"] = project_id
+            record = self.uow.knowledge.add(knowledge_data)
+            response = KnowledgeResponse.model_validate(record)
 
-        return KnowledgeResponse.model_validate(record)
+        return response
 
     def get_all_knowledge(self) -> list[KnowledgeResponse]:
 
-        records = self.repository.get_all()
+        records = self.uow.knowledge.get_all()
 
         return [
             KnowledgeResponse.model_validate(record)
@@ -43,7 +51,7 @@ class KnowledgeService:
         knowledge_id: int
     ) -> KnowledgeResponse:
 
-        record = self.repository.get_by_id(knowledge_id)
+        record = self.uow.knowledge.get_by_id(knowledge_id)
 
         if record is None:
             raise KnowledgeNotFoundError(
@@ -59,19 +67,20 @@ class KnowledgeService:
     ) -> KnowledgeResponse:
         """Update an existing knowledge record."""
 
-        knowledge_data = request.model_dump()
-
-        record = self.repository.update(
-            knowledge_id,
-            knowledge_data
-        )
-
-        if record is None:
-            raise KnowledgeNotFoundError(
-                f"Knowledge record with ID {knowledge_id} was not found"
+        with self.uow.transaction():
+            record = self.uow.knowledge.update(
+                knowledge_id,
+                request.model_dump(),
             )
 
-        return KnowledgeResponse.model_validate(record)
+            if record is None:
+                raise KnowledgeNotFoundError(
+                    f"Knowledge record with ID {knowledge_id} was not found"
+                )
+
+            response = KnowledgeResponse.model_validate(record)
+
+        return response
 
     def delete_knowledge(
         self,
@@ -80,12 +89,13 @@ class KnowledgeService:
     ) -> None:
         """Soft-delete an existing knowledge record."""
 
-        deleted = self.repository.soft_delete(
-            knowledge_id,
-            deleted_by
-        )
-
-        if not deleted:
-            raise KnowledgeNotFoundError(
-                f"Knowledge record with ID {knowledge_id} was not found"
+        with self.uow.transaction():
+            deleted = self.uow.knowledge.soft_delete(
+                knowledge_id,
+                deleted_by,
             )
+
+            if not deleted:
+                raise KnowledgeNotFoundError(
+                    f"Knowledge record with ID {knowledge_id} was not found"
+                )

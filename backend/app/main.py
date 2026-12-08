@@ -1,18 +1,13 @@
+import logging
 
-from fastapi import Depends, FastAPI, HTTPException, status
-from sqlalchemy.orm import Session
+from fastapi import FastAPI, Request, status
+from fastapi.responses import JSONResponse
 
-from backend.app.core.database import get_db
-from backend.app.repositories.knowledge_repository import KnowledgeRepository
-from backend.app.schemas.knowledge_schema import (
-    CreateKnowledgeRequest,
-    UpdateKnowledgeRequest,
-    KnowledgeResponse,
-)
-from backend.app.services.knowledge_service import (
-    KnowledgeService,
-    KnowledgeNotFoundError,
-)
+from backend.app.api.routes.health import router as health_router
+from backend.app.api.routes.knowledge import router as knowledge_router
+from backend.app.services.exceptions import DefaultProjectNotFoundError
+
+logger = logging.getLogger(__name__)
 
 
 app = FastAPI(
@@ -21,99 +16,25 @@ app = FastAPI(
     version="1.0.0",
 )
 
-
-def get_knowledge_service(
-    db: Session = Depends(get_db)
-) -> KnowledgeService:
-
-    repository = KnowledgeRepository(db)
-
-    return KnowledgeService(repository)
+app.include_router(health_router)
+app.include_router(knowledge_router)
 
 
-@app.get("/health")
-def health_check():
-    return {
-        "status": "healthy",
-        "application": "DevBridge"
-    }
-
-
-@app.post(
-    "/knowledge",
-    response_model=KnowledgeResponse,
-    status_code=status.HTTP_201_CREATED
-)
-def create_knowledge(
-    request: CreateKnowledgeRequest,
-    service: KnowledgeService = Depends(get_knowledge_service)
-):
-    return service.create_knowledge(request)
-
-
-@app.get(
-    "/knowledge",
-    response_model=list[KnowledgeResponse]
-)
-def get_all_knowledge(
-    service: KnowledgeService = Depends(get_knowledge_service)
-):
-    return service.get_all_knowledge()
-
-
-@app.get(
-    "/knowledge/{knowledge_id}",
-    response_model=KnowledgeResponse
-)
-def get_knowledge_by_id(
-    knowledge_id: int,
-    service: KnowledgeService = Depends(get_knowledge_service)
-):
-    try:
-        return service.get_knowledge_by_id(knowledge_id)
-
-    except KnowledgeNotFoundError as error:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(error)
-        ) from error
-
-
-@app.put(
-    "/knowledge/{knowledge_id}",
-    response_model=KnowledgeResponse
-)
-def update_knowledge(
-    knowledge_id: int,
-    request: UpdateKnowledgeRequest,
-    service: KnowledgeService = Depends(get_knowledge_service)
-):
-    try:
-        return service.update_knowledge(knowledge_id, request)
-
-    except KnowledgeNotFoundError as error:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(error)
-        ) from error
-
-
-@app.delete(
-    "/knowledge/{knowledge_id}",
-    status_code=status.HTTP_204_NO_CONTENT
-)
-def delete_knowledge(
-    knowledge_id: int,
-    service: KnowledgeService = Depends(get_knowledge_service)
-):
-    try:
-        service.delete_knowledge(
-            knowledge_id,
-            deleted_by="developer@example.com"
-        )
-
-    except KnowledgeNotFoundError as error:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(error)
-        ) from error
+@app.exception_handler(DefaultProjectNotFoundError)
+async def default_project_not_found_handler(
+    _request: Request,
+    _error: DefaultProjectNotFoundError,
+) -> JSONResponse:
+    logger.error(
+        "Default project resolution failed. Restore an active project "
+        "matching DEFAULT_PROJECT_NAME before creating knowledge."
+    )
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={
+            "detail": {
+                "code": "default_project_not_found",
+                "message": "The configured default project is unavailable.",
+            }
+        },
+    )

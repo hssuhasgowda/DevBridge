@@ -1,9 +1,11 @@
 
+from datetime import UTC, datetime
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.app.models.implementation_record import ImplementationRecord
-from datetime import datetime, timezone
+
 
 class KnowledgeRepository:
 
@@ -11,20 +13,12 @@ class KnowledgeRepository:
         self.db = db
 
     def add(self, knowledge_data: dict) -> ImplementationRecord:
-        """Create and persist a knowledge record."""
+        """Add a knowledge record and flush to populate its generated ID."""
 
         record = ImplementationRecord(**knowledge_data)
-
-        try:
-            self.db.add(record)
-            self.db.commit()
-            self.db.refresh(record)
-
-            return record
-
-        except Exception:
-            self.db.rollback()
-            raise
+        self.db.add(record)
+        self.db.flush()
+        return record
 
     def get_all(self) -> list[ImplementationRecord]:
         """Retrieve all active knowledge records."""
@@ -62,19 +56,10 @@ class KnowledgeRepository:
         if record is None:
             return None
 
-        try:
-            for field, value in knowledge_data.items():
-                setattr(record, field, value)
+        for field, value in knowledge_data.items():
+            setattr(record, field, value)
 
-            self.db.commit()
-            self.db.refresh(record)
-
-            return record
-
-        except Exception:
-            self.db.rollback()
-            raise
-
+        return record
 
     def soft_delete(
         self,
@@ -88,16 +73,8 @@ class KnowledgeRepository:
         if record is None:
             return False
 
-        try:
-            record.is_deleted = True
-            record.deleted_at = datetime.now(timezone.utc)
-            record.deleted_by = deleted_by
-
-            self.db.commit()
-            self.db.refresh(record)
-
-            return True
-
-        except Exception:
-            self.db.rollback()
-            raise
+        record.is_deleted = True
+        record.deleted_at = datetime.now(UTC)
+        record.deleted_by = deleted_by
+        self.db.flush()
+        return True

@@ -1,0 +1,219 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Every database job owns an isolated, ephemeral PostgreSQL service container
+# holding exactly one database. The container password comes from the
+# repository secret DEVBRIDGE_CI_DB_PASSWORD, which must be configured before
+# this workflow can run (Settings > Secrets and variables > Actions). Use a
+# URL-safe value (letters and digits), because it is embedded in connection
+# URLs. There is deliberately no fallback password: if the secret is missing
+# (for example on pull requests from forks), PostgreSQL refuses to start and
+# the job fails. No job creates or drops databases: the container's POSTGRES_DB
+# bootstrap creates the single database it needs. devbridge_db is never used.
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+
+  tests:
+    name: Ordinary database tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ${{ secrets.DEVBRIDGE_CI_DB_PASSWORD }}
+          POSTGRES_DB: devbridge_test_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci_user -d devbridge_test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_NAME: devbridge_test_db
+      DB_USER: ci_user
+      DEVBRIDGE_TEST_DB_HOST: localhost
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Refuse the development database name
+        run: test "$DB_NAME" != "devbridge_db"
+      - name: Create report directory
+        run: mkdir -p reports
+      - name: Run ordinary tests (integration and migration are excluded)
+        env:
+          DB_PASSWORD: ${{ secrets.DEVBRIDGE_CI_DB_PASSWORD }}
+        run: >-
+          python -m pytest -m "not migration and not integration"
+          --junitxml=reports/tests.xml
+      - name: Verify report and minimum test count
+        run: python .github/scripts/assert_no_skips.py reports/tests.xml --min-tests 398
+      - name: Upload ordinary test report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-ordinary-tests
+          path: reports/tests.xml
+          if-no-files-found: warn
+          retention-days: 14
+
+  integration:
+    name: Real-commit integration tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ${{ secrets.DEVBRIDGE_CI_DB_PASSWORD }}
+          POSTGRES_DB: devbridge_integration_test_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci_user -d devbridge_integration_test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_NAME: devbridge_integration_test_db
+      DB_USER: ci_user
+      DEVBRIDGE_INTEGRATION_TEST_DB_HOST: localhost
+      DEVBRIDGE_REQUIRE_INTEGRATION_TESTS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Refuse the development database name
+        run: test "$DB_NAME" != "devbridge_db"
+      # The integration tests never provision the schema themselves; this
+      # step prepares the throwaway container's single database.
+      - name: Provision the ephemeral integration schema and default project
+        env:
+          DB_PASSWORD: ${{ secrets.DEVBRIDGE_CI_DB_PASSWORD }}
+        run: python -m alembic upgrade head
+      - name: Create report directory
+        run: mkdir -p reports
+      - name: Run integration tests
+        env:
+          DB_PASSWORD: ${{ secrets.DEVBRIDGE_CI_DB_PASSWORD }}
+          DEVBRIDGE_INTEGRATION_TEST_DATABASE_URL: postgresql+psycopg://ci_user:${{ secrets.DEVBRIDGE_CI_DB_PASSWORD }}@localhost:5432/devbridge_integration_test_db
+        run: >-
+          python -m pytest -m integration
+          --junitxml=reports/integration.xml
+      - name: Verify report and minimum test count
+        run: python .github/scripts/assert_no_skips.py reports/integration.xml --min-tests 2
+      - name: Upload integration test report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-integration-tests
+          path: reports/integration.xml
+          if-no-files-found: warn
+          retention-days: 14
+
+  migration:
+    name: Destructive migration-chain test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ${{ secrets.DEVBRIDGE_CI_DB_PASSWORD }}
+          POSTGRES_DB: devbridge_migration_test_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci_user -d devbridge_migration_test_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_NAME: devbridge_migration_test_db
+      DB_USER: ci_user
+      # Execution flags: opt in, fail instead of skip, permit downgrades.
+      DEVBRIDGE_RUN_MIGRATION_TESTS: "1"
+      DEVBRIDGE_REQUIRE_MIGRATION_TESTS: "1"
+      DEVBRIDGE_ALLOW_MIGRATION_DESTRUCTIVE_TESTS: "1"
+      # Target host: the single permitted loopback host. The URL (which
+      # contains the secret) is set only on the pytest step below.
+      DEVBRIDGE_MIGRATION_TEST_DB_HOST: localhost
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Refuse the development database name
+        run: test "$DB_NAME" != "devbridge_db"
+      - name: Create report directory
+        run: mkdir -p reports
+      - name: Run migration-chain test
+        env:
+          DB_PASSWORD: ${{ secrets.DEVBRIDGE_CI_DB_PASSWORD }}
+          DEVBRIDGE_MIGRATION_TEST_DATABASE_URL: postgresql+psycopg://ci_user:${{ secrets.DEVBRIDGE_CI_DB_PASSWORD }}@localhost:5432/devbridge_migration_test_db
+        run: >-
+          python -m pytest -m migration
+          --junitxml=reports/migration.xml
+      - name: Verify report and minimum test count
+        run: python .github/scripts/assert_no_skips.py reports/migration.xml --min-tests 1
+      - name: Upload migration test report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-migration-tests
+          path: reports/migration.xml
+          if-no-files-found: warn
+          retention-days: 14

@@ -1,0 +1,15 @@
+
+# Web framework
+fastapi==0.165.0
+uvicorn==0.54.0
+
+# Validation (imported directly by the application)
+pydantic==2.14.4
+
+# Database
+SQLAlchemy==2.1.9
+psycopg[binary]==3.3.9
+alembic==1.20.1
+
+# Configuration
+python-dotenv==1.2.4

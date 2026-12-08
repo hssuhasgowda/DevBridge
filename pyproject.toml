@@ -1,0 +1,28 @@
+# Tool configuration only. DevBridge is not packaged from this file.
+
+[tool.ruff]
+target-version = "py314"
+line-length = 88
+extend-exclude = ["migrations/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends"]
+
+[tool.ruff.lint.per-file-ignores]
+"backend/tests/**" = ["S101", "S105", "S106"]
+"migrations/env.py" = ["E402"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["backend"]
+
+[tool.pytest.ini_options]
+testpaths = ["backend/tests"]
+pythonpath = ["."]
+addopts = "-ra --strict-markers --strict-config -m 'not migration and not integration'"
+markers = [
+    "integration: real-commit tests; require the separately provisioned integration database",
+    "migration: destructive Alembic chain test; requires the dedicated migration database and explicit opt-in flags",
+]

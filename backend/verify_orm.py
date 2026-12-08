@@ -2,8 +2,8 @@
 from sqlalchemy import select
 
 from backend.app.core.database import SessionLocal
-from backend.app.models.project import Project
 from backend.app.models.implementation_record import ImplementationRecord
+from backend.app.models.project import Project
 
 
 def verify_orm_queries():
@@ -11,7 +11,7 @@ def verify_orm_queries():
 
         # Retrieve all active projects.
         project_query = select(Project).where(
-            Project.is_deleted == False
+            Project.is_deleted == False  # noqa: E712 (SQL expression)
         )
 
         projects = db.scalars(project_query).all()
@@ -27,7 +27,7 @@ def verify_orm_queries():
 
         # Retrieve all active implementation records.
         record_query = select(ImplementationRecord).where(
-            ImplementationRecord.is_deleted == False
+            ImplementationRecord.is_deleted == False  # noqa: E712 (SQL expression)
         )
 
         records = db.scalars(record_query).all()
