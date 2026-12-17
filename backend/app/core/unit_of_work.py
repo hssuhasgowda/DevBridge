@@ -3,6 +3,10 @@ from contextlib import contextmanager
 
 from sqlalchemy.orm import Session
 
+from backend.app.repositories.conversation_repository import (
+    ConversationRepository,
+)
+from backend.app.repositories.document_repository import DocumentRepository
 from backend.app.repositories.knowledge_repository import KnowledgeRepository
 from backend.app.repositories.project_repository import ProjectRepository
 
@@ -14,6 +18,8 @@ class SqlAlchemyUnitOfWork:
         self.session = session
         self.knowledge = KnowledgeRepository(session)
         self.projects = ProjectRepository(session)
+        self.documents = DocumentRepository(session)
+        self.conversations = ConversationRepository(session)
 
     @contextmanager
     def transaction(self) -> Generator[None]:

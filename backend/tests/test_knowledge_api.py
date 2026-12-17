@@ -39,6 +39,12 @@ def test_api_routes_preserve_paths_and_methods():
         ("/knowledge/{knowledge_id}", "GET"),
         ("/knowledge/{knowledge_id}", "PUT"),
         ("/knowledge/{knowledge_id}", "DELETE"),
+        ("/documents", "POST"),
+        ("/documents/{document_id}/reconcile", "POST"),
+        ("/search", "POST"),
+        ("/ask", "POST"),
+        ("/conversations/{conversation_id}", "GET"),
+        ("/conversations/{conversation_id}", "DELETE"),
     }
 
 

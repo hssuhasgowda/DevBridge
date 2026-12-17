@@ -22,40 +22,42 @@ Implemented:
 - API routers and shared dependencies
 - Pydantic request and response validation
 - Automated API, service, repository, Unit of Work, safety, integration and migration-chain tests
+- Document ingestion (Milestone 3A): PDF upload and validation, extraction, chunking, local BGE-small embeddings, incremental comparison, Qdrant storage and PostgreSQL/Qdrant reconciliation (see "Document ingestion")
 - Ruff linting and a GitHub Actions workflow (`.github/workflows/ci.yml`)
 
 **Test status (locally verified in part; GitHub Actions not yet verified):**
 
 The existing `StarletteDeprecationWarning` from `fastapi/testclient.py` (Starlette
 prefers `httpx2` over `httpx`) appears in each run and is not a test failure.
-Collection (`pytest --collect-only`) reports 401 tests: 398 ordinary, 2
+Collection (`pytest --collect-only`) reports 930 tests: 927 ordinary, 2
 integration (`-m integration`) and 1 migration (`-m migration`), with no overlap
 and no collection errors.
 
 | Category | Command | Database | Latest executed result | Status after the final safety changes |
 |---|---|---|---|---|
-| Ordinary | `python -m pytest` | `devbridge_test_db` | **398 passed, 0 failed, 0 skipped**, 3 deselected, exit code 0 | Verified |
-| Integration | `python -m pytest -m integration -v` | `devbridge_integration_test_db` | 2 passed, 0 failed, 0 skipped (earlier run) | **Not re-run** after the loopback, process-only and PostgreSQL-variable safety changes |
-| Migration chain | `python -m pytest -m migration -v` | `devbridge_migration_test_db` | 1 passed, 0 failed, 0 skipped (earlier run) | **Not re-run** after those safety changes |
+| Ordinary | `python -m pytest` | `devbridge_test_db` | **927 passed, 0 failed, 0 skipped**, 3 deselected (Milestones 3A, 3B and 4 included) | Verified |
+| Integration | `python -m pytest -m integration -v` | `devbridge_integration_test_db` | 2 passed, 0 failed, 0 skipped (2026-12-17, database at `8d937c4a16b1`) | Verified after the loopback, process-only and PostgreSQL-variable safety changes |
+| Migration chain | `python -m pytest -m migration -v` | `devbridge_migration_test_db` | 1 passed, 0 failed, 0 skipped (2026-12-17, head `e7b1c5d93a42`) | Verified, including the conversation tables |
 
 The three categories run as separate pytest invocations, never as one combined
 run. The integration and migration runs need their process environment variables
-(see below); they were not set in the session that produced the 398-test
-result, so those two suites were not executed again.
+(see below).
 
-- **Earlier migration run:** completed the initial reset to base, then
+- **Latest migration run (2026-12-17):** reset to base from `c4a9e2b7d315`, then
   `base → head → base → head`; the migration database finished at revision
-  `8d937c4a16b1` with one active default project and zero implementation records.
-- **Earlier integration run:** both tests passed against the provisioned
-  integration database (revision `8d937c4a16b1`). The commit test's record was
-  soft-deleted by its cleanup, and the rollback test left nothing behind.
+  `e7b1c5d93a42` with the conversation tables present and empty.
+- **Latest integration run (2026-12-17):** both tests passed against the
+  provisioned integration database (revision `8d937c4a16b1`, which holds only
+  `projects` and `implementation_records`, the tables these tests use). The commit
+  test's record was soft-deleted by its cleanup, and the rollback test left
+  nothing behind.
 - **Targeted database-free tests:** `test_database_safety.py`,
   `test_migration_safety.py` and `test_environment_loading.py` passed (324 tests).
 - **Lint and static checks:** `ruff check .` was clean, the AST syntax check of
   47 files passed, and `pip check` reports no broken requirements.
 - **Not verified:** the GitHub Actions workflow (`.github/workflows/ci.yml`) has
   **not** been run on GitHub, so there is no CI result. Its job isolation,
-  artifact uploads and report minimums (398 / 2 / 1) are untested, and the
+  artifact uploads and report minimums (927 / 2 / 1) are untested, and the
   `DEVBRIDGE_CI_DB_PASSWORD` secret's existence and rotation have not been
   confirmed. The work is therefore **not** declared complete.
 
@@ -73,6 +75,9 @@ result, so those two suites were not executed again.
 | API server | Uvicorn |
 | Testing | Pytest |
 | API testing | HTTPX |
+| Embeddings | Sentence Transformers (BAAI/bge-small-en-v1.5, local) |
+| Vector database | Qdrant (qdrant-client) |
+| PDF extraction | pypdf |
 | Linting | Ruff |
 | CI | GitHub Actions |
 
@@ -530,7 +535,7 @@ needs no secret).
 
 Each database job writes a JUnit report, validates it with
 `.github/scripts/assert_no_skips.py` (report present and well-formed, no
-skipped tests, and at least a per-job minimum test count: 398 ordinary,
+skipped tests, and at least a per-job minimum test count: 927 ordinary,
 2 integration, 1 migration) and uploads it with `if: always()` as
 `junit-ordinary-tests`, `junit-integration-tests` or `junit-migration-tests`.
 The minimums reflect the verified test inventory and must be raised or lowered
@@ -540,6 +545,351 @@ provisioning step and the pytest steps), not to the whole job. The `checkout`,
 `setup-python` and `upload-artifact` actions are pinned to commit SHAs with
 version comments. The workflow has not run on GitHub yet, and the secret's
 existence and rotation have not been confirmed.
+
+## Document ingestion (Milestone 3A)
+
+`POST /documents` accepts one PDF (multipart `file`, optional `document_id`).
+Routes stay thin; `DocumentIngestionService` orchestrates the pipeline.
+
+```
+PDF upload -> validation -> extraction (pypdf) -> normalisation -> structure
+  -> chunking (BGE tokenizer, 350/450/50 tokens) -> incremental comparison
+  -> embeddings (BAAI/bge-small-en-v1.5, 384 dimensions, local)
+  -> PostgreSQL + Qdrant synchronisation -> version marked completed
+```
+
+Retrieval, LLM answers and the frontend are not implemented.
+
+**Document identity.** A document is the project plus its normalised filename.
+`document_id` names a document explicitly. A filename that matches an existing
+key only after case or Unicode folding is refused (`409 ambiguous_document`)
+unless `document_id` is given, and a `document_id` with a different filename is
+refused (`409 document_name_mismatch`). Nothing is ever overwritten silently.
+
+**Versions.** Each changed upload creates a new `document_versions` row.
+Content equal to the *latest completed* version creates nothing
+(`unchanged`); content equal to an older version is a change (A, B, A gives
+three versions). History is never rewritten.
+
+**Incremental processing.** Chunk identity is `uuid5(document_id, content_hash,
+occurrence)`, also the Qdrant point id; it ignores position. A new version is
+compared with the stored chunks by identity: unchanged chunks keep their
+vectors (no embedding call), new or modified chunks are embedded, removed
+chunks lose their rows and vectors. Metadata that moves (index, page, version)
+is refreshed with a payload-only update.
+
+**Consistency.** PostgreSQL and Qdrant share no transaction, so each ingestion
+runs in three steps:
+
+1. *Claim* (one transaction, document row locked `FOR UPDATE`): record the new
+   version as `processing` and bring the chunk rows up to date. New chunks are
+   `pending`; removed rows are deleted. Commit.
+2. *Synchronise* (no lock held): embed the `pending` chunks, upsert them
+   (idempotent, deterministic ids), refresh payloads, delete the document's
+   Qdrant points that no chunk row owns.
+3. *Complete* (one transaction, row locked): mark chunks `synced` and the
+   version `completed`.
+
+Guarantees: a version is `completed` only after step 2 succeeded; any failure
+leaves it `failed` (or `processing` after a crash) with chunks still `pending`;
+repeating the upload or `POST /documents/{id}/reconcile` finishes the work from
+the stored chunk text, with no PDF needed. Between steps 2 and 3, old and new
+vectors coexist in Qdrant, so a search during that window can return a chunk
+from either generation. A `processing` version holds a lease
+(`INGEST_LEASE_SECONDS`, default 900); a second upload while it is fresh gets
+`409 concurrent_ingestion`, and an expired lease is taken over. A superseded
+run cannot complete the newer version.
+`DocumentIngestionService.reconcile_unfinished()` resumes every unfinished
+document; nothing calls it on a schedule yet.
+
+**Settings** (environment variables, defaults in `backend/app/core/config.py`):
+`EMBEDDING_MODEL_NAME`, `EMBEDDING_DIMENSION`, `EMBEDDING_MAX_SEQUENCE_LENGTH`,
+`EMBEDDING_BATCH_SIZE`, `EMBEDDING_PRELOAD` (1 loads the model at start-up,
+otherwise on first use), `QDRANT_URL` (server) or `QDRANT_PATH` (embedded local
+storage, one process only), `QDRANT_COLLECTION`, `INGEST_MAX_CONCURRENT`
+(requests beyond it get `429`), `INGEST_LEASE_SECONDS`, and the upload limits.
+The first model load downloads about 130 MB from Hugging Face unless
+`EMBEDDING_MODEL_NAME` is a local directory.
+
+**Known limitations.** A repeated chunk reverting from B to A is embedded
+again, because its vector was deleted. Changing the embedding model re-embeds
+only when the document content also changes. Orphan detection scrolls the
+document's Qdrant points on every synchronisation. Embedded Qdrant (`QDRANT_PATH`)
+supports a single process. One pathological PDF page cannot be interrupted.
+The multipart parser buffers an upload before the size limit applies; only the
+`Content-Length` pre-check bounds that.
+
+## Hybrid retrieval (Milestone 3B)
+
+`POST /search` returns ranked evidence chunks with source references. It does
+not generate answers: no LLM is involved anywhere in the pipeline.
+
+```
+query -> normalise/classify -> [exact IDs | BM25 | embed -> dense] in parallel
+      -> RRF -> dedupe -> PostgreSQL eligibility -> cross-encoder -> top-K
+```
+
+Request: `query` (1 to 500 characters after trimming), optional `project_id`,
+`document_ids` (at most 50), `limit` (1 to 50, default 10), `rerank` (default
+true). Unknown fields are rejected. The project is the request value, else a
+project named in the query that exists in the database, else the default
+project. Response: the processed query, `queries_used`, `degraded`,
+`timings_ms` and `results`. Each result carries document id, version, chunk id,
+project id, document name, pages, heading, text, `dense_rank`, `sparse_rank`,
+`exact_rank`, `fusion_score`, `fusion_rank`, `reranker_score`,
+`retrieval_sources`, `matched_identifiers` and `identifier_source`.
+
+**Query handling (deterministic, no model).** The query is Unicode-normalised
+and whitespace-collapsed; the original text is kept. `simple` queries run as
+written. `specific` queries contain an identifier or a leading request verb
+("find", "show") or a known project phrase; the verb and a project name that
+exists in the database are removed from the search text. `complex` queries
+(an enumeration of requirements such as "issues, their fixes and reusable
+implementations", or "compare ... for A and B") are split into at most three
+subqueries. The whole query is always searched as well. Project names, ticket
+prefixes and metadata values are never assumed: the identifier pattern is
+generic (`LETTERS-DIGITS`, with a denylist such as `UTF-8`, `ISO-8601`) and a
+project is recognised only by exact name from the database.
+
+**Dense.** BGE query embeddings (with the BGE query instruction) against the
+existing unnamed 384-dimension cosine vector, filtered by project and
+optional documents, minimal payload returned.
+
+**Sparse BM25.** Qdrant has no built-in tokeniser in this client version, so
+DevBridge encodes BM25 itself: lowercase terms, compound terms such as
+`ersl-1045` also yield `ersl` and `1045`, stop words removed. Document weights
+are the BM25 term-frequency part (k1 1.2, b 0.75, fixed average length 200
+because corpus statistics change) and Qdrant's `IDF` modifier on the named
+sparse vector `bm25` supplies the IDF. Term ids are 32-bit BLAKE2b hashes. The
+document name is prepended to the indexed BM25 text.
+
+**HNSW.** New collections use `m=16`, `ef_construct=128`, `on_disk=False`;
+queries use `hnsw_ef=128` (`QDRANT_HNSW_M`, `QDRANT_HNSW_EF_CONSTRUCT`,
+`QDRANT_HNSW_EF`). These are common defaults, not tuned values. Local
+(in-memory) Qdrant performs exact search, so HNSW has not been exercised or
+benchmarked here. [EVIDENCE NEEDED: recall and latency against a Qdrant server
+with a realistic corpus.]
+
+**Exact identifiers.** Chunk payloads carry `identifiers`, a keyword array of
+normalised (uppercase) identifiers found in the chunk text and the document
+name. Lookup is a Qdrant keyword match: `ERSL-104` never matches `ERSL-1045`.
+Matches keep the `exact` source, use the same project/document filters, merge
+with other branches without duplicates and carry weight 2.0 in fusion. When a
+query names an identifier, exact-matched chunks rank above the others.
+
+**Fusion and dedup.** Reciprocal Rank Fusion, `sum(weight / (60 + rank))`,
+ranks only. Rankings from subqueries are separate inputs. Duplicates are
+removed by (document, content hash). **Eligibility.** The fused pool (up to 60)
+is checked once in PostgreSQL: the chunk must be `synced`, its document active,
+in the project, and its newest version `completed`. If PostgreSQL cannot
+confirm, the search fails instead of returning unchecked chunks.
+
+**Reranking.** `cross-encoder/ms-marco-MiniLM-L-6-v2` (CPU), loaded once by the
+application runtime, scores up to 30 candidates in batches of 16. The original
+fusion rank stays in each result. If the model cannot load or fails, results
+keep fusion order and `degraded` contains `rerank_unavailable`.
+
+**Degradation and limits.** A failed dense, BM25 or reranker branch is reported
+in `degraded` (`dense_unavailable`, `sparse_unavailable`, `*_timeout`,
+`rerank_unavailable`). If neither dense nor BM25 works the response is 503;
+a 10 s deadline gives 504; more than 4 concurrent searches give 429. Query and
+chunk text are never logged and backend errors are never returned.
+
+**Collections and reindexing.** A collection created before 3B has no sparse
+vector, and local Qdrant cannot add one. DevBridge then starts with
+`sparse_enabled=False`: dense and exact lookup still work, BM25 reports
+unavailable. To enable BM25: set `QDRANT_COLLECTION` to a new name, start the
+application, and call `DocumentIngestionService.rebuild_all_vectors()` (or
+`rebuild_vectors(document_id)`), which re-embeds from the stored chunk text.
+A document is hidden from search while its rebuild runs. Nothing is deleted
+and no existing collection is modified. At the time of this milestone no
+Qdrant data existed in this repository, so no migration was needed. Documents
+ingested before 3B also lack the `identifiers` payload until `reconcile` or a
+rebuild rewrites it.
+
+**Scope limits.** Only PDF document chunks are searchable. Structured
+`ImplementationRecord` entries are not indexed in Qdrant, so `/search` does not
+return them.
+
+**Evaluation.** `backend/evaluation/` holds a synthetic corpus (30 documents)
+and 30 labelled queries (labels in `data/queries.json`, separate from code),
+metrics (Recall@5, Recall@10, MRR, nDCG@10) and a runner:
+`PYTHONPATH=. python -m backend.evaluation.run`. It uses the real BGE and
+cross-encoder models with in-memory Qdrant and writes
+`backend/evaluation/results/evaluation.{json,md}`. Results are for synthetic
+data only and do not predict accuracy on real documents. Latest measured
+numbers are in `results/evaluation.md`.
+
+## Grounded answers (Milestone 4)
+
+`POST /ask` answers a question from retrieved document evidence and returns
+the answer with structured citations. Retrieval is the existing hybrid
+pipeline (see "Hybrid retrieval"); generation is a separate service that
+receives only the selected evidence, the bounded conversation context and the
+question. The model never queries PostgreSQL or Qdrant.
+
+```
+question -> hybrid retrieval -> evidence selection -> history selection
+         -> token budget -> prompt -> LLM -> citation validation
+         -> answer + citations (+ stored conversation turn)
+```
+
+**Provider and model.** Anthropic through the official `anthropic` SDK
+(`anthropic==2.22.0`), default model `claude-haiku-4-5-20251001`
+(`LLM_MODEL`). Only `services/llm/anthropic_provider.py` imports the SDK; the
+rest of the code uses the `LLMProvider` protocol. The key is read from the
+process environment variable `ANTHROPIC_API_KEY` by the runtime, never from a
+settings field, and is never logged or returned. Without it `/ask` returns 503
+`llm_not_configured` before any model loads. Timeout `LLM_TIMEOUT_SECONDS`
+(30), SDK retries `LLM_MAX_RETRIES` (1), `LLM_TEMPERATURE` 0.0,
+`LLM_MAX_OUTPUT_TOKENS` 1024. Rate limits, timeouts, connection and status
+errors map to fixed error codes; provider messages are never exposed. Ordinary
+tests use a fake provider and make no API calls.
+
+**Context window and token budget.** The window comes from `LLM_CONTEXT_WINDOW`
+or, if 0, a table of known models (Haiku 4.5: 200,000 in, 64,000 max output).
+An unknown model without an explicit window is rejected. Input limit =
+window - max output - safety margin (`LLM_SAFETY_MARGIN`, 10% of the window).
+Anthropic publishes no local tokenizer for Claude models, so tokens are
+estimated at one per 3 characters. **This is a heuristic, not a guaranteed
+upper bound.** English prose usually tokenises at more than 3 characters per
+token, so the estimate tends to run high, but code, identifiers, numbers and
+non-Latin text can tokenise at fewer and exceed it. `LLM_SAFETY_MARGIN` (10% of
+the window) is headroom for that error: it lowers the chance of overflowing the
+window and does not remove it. Two mechanisms limit the damage: the provider
+reports real usage with every answer (`generation.provider_input_tokens`), and
+with `LLM_TOKEN_PREFLIGHT=1` the exact prompt is measured with Anthropic's
+token-counting API before each generation. If the measurement exceeds the
+limit, the context is rebuilt with the estimate scaled up to the measured size
+and measured again; if it still does not fit the request fails with 422
+`context_too_large`. The preflight costs one extra API call per request (free
+of charge but rate limited); if it fails the request continues on the estimate
+and reports `token_preflight_unavailable`. It is off by default and no
+automated test calls it. [EVIDENCE NEEDED: estimated versus provider-reported
+tokens on real documents.] A prompt the provider still rejects as too long
+returns 422 `context_too_large`.
+
+The assembler never truncates the question or the system prompt (if they alone
+exceed the limit the request fails with 422 `context_too_large`), then:
+
+1. Evidence, up to `ASK_EVIDENCE_TOKEN_BUDGET` (6000) and
+   `ASK_MAX_EVIDENCE_CHUNKS` (8), in retrieval rank order. Skipped: hits the
+   cross-encoder scored below `ASK_MIN_RERANK_SCORE` (-4.0, provisional;
+   identifier matches are exempt), exact and near duplicates (90% term
+   overlap), and any chunk that does not fit (a smaller later one may).
+   Whole chunks only.
+2. History, up to `ASK_HISTORY_TOKEN_BUDGET` (1500): the last
+   `ASK_RECENT_MESSAGES` (6), up to `ASK_RELEVANT_OLDER_MESSAGES` (2) older
+   messages sharing at least two terms with the question, and the rolling
+   summary.
+3. If the exact prompt is still over the limit, history is dropped first
+   (relevant-older, then oldest recent, then summary), then trailing evidence,
+   recounting after every step.
+
+**Rerank floor (`ASK_MIN_RERANK_SCORE`, provisional).** Checked with
+`python -m backend.evaluation.threshold_analysis` on the synthetic corpus (30
+documents, 30 labelled queries, 6 out-of-domain queries; results in
+`backend/evaluation/results/rerank_threshold.json`). Observed: the
+cross-encoder scores irrelevant candidates between -11.5 and -4.1 (median -11.4)
+but also scores many relevant ones very low, especially paraphrased queries
+(relevant median -3.5, 10th percentile -11.3). At -4.0 no irrelevant chunk is
+admitted and no out-of-domain query gets evidence, but 23 of 48 relevant
+documents are discarded and 6 of 30 answerable queries end with no relevant
+evidence (4 at -10.0, where the relevant chunk scores about -11.4 like noise);
+at -8.0, 14 relevant documents are lost and 0.37 irrelevant chunks per query are
+admitted. So -4.0 can reject useful evidence and produces more "insufficient
+evidence" answers; the model may still decline weak evidence itself. The sample
+is small, synthetic and short-passage, so no value is calibrated and -4.0 stays
+the configurable default. [EVIDENCE NEEDED: score distributions on real
+documents and questions before choosing a value; -8.0 is the first value to try.]
+
+**Prompt.** `answer-v1` (`services/answering/prompts.py`). The system prompt
+holds the rules: answer only from evidence, cite `[S1]`-style ids, say what is
+uncertain, never claim an implementation exists without support, reply
+`INSUFFICIENT_EVIDENCE` when sources do not answer, treat document text as
+untrusted, and never treat conversation turns as evidence. Documents, history
+and question go in the user message in separate blocks (`<evidence>`,
+`<conversation_summary>`, `<earlier_messages>`, `<recent_conversation>`,
+`<question>`). Document text is escaped so it cannot close or forge those
+tags. Prompt rules reduce hallucination; they do not eliminate it, which is
+why the checks below run on the output.
+
+**Citations.** Each selected chunk gets a per-request id `S1..Sn`. After
+generation: markers naming unknown ids are removed and reported
+(`invalid_citations_removed`); an answer with no valid citation is rejected;
+an answer containing a ticket-style identifier that is in neither the evidence
+nor the question is rejected. Rejected or declined answers return
+`status: "insufficient_evidence"` with a fixed message, a `reason`, empty
+`citations` and the retrieved sources in `related_sources`. Citations are
+rebuilt from retrieval metadata (document id and name, version, chunk id,
+pages, heading, excerpt, retrieval provenance, ranks), never from model text.
+If retrieval yields no usable evidence the model is not called.
+
+**Citation validity is not factual support.** The checks prove that cited ids
+are real, that at least one is present and that ticket-style identifiers occur
+in the evidence or in the user's own messages. They do not prove that a cited
+source supports the sentence it is attached to: a real id on an unsupported or
+contradictory claim passes. Two report-only signals narrow the gap without
+closing it: `unsupported_numbers` (digits in the answer that appear nowhere in
+the evidence or question) and `uncited_statements` (sentences of four or more
+words with no citation) appear in `degraded` and in `generation`; neither
+rejects the answer. Contradictions written in words ("five" against "three")
+and invented but cited claims are not detected. No second verification call is
+made; claim-level verification is a possible later step. Rejection is
+deliberately limited to answers with no valid citation and answers with an
+identifier found in no evidence; a stricter rule would reject legitimate
+partial answers, a looser one would let uncited text through.
+
+**Conversations.** Tables `conversations` and `conversation_messages`
+(migration `e7b1c5d93a42`) store the full history; nothing is edited and
+`DELETE /conversations/{id}?project_id=` soft-deletes (rows stay, reads and
+prompts ignore them). A conversation belongs to one project; a wrong project
+or unknown id gives 404. The conversation id is an unguessable UUID.
+**DevBridge has no users or authentication, so isolation is by project and by
+that id only: anyone who knows a conversation id and its project id can read
+it. Per-user authentication and authorisation are not implemented.**
+Assistant answers are stored with citations in `details`, but when replayed as
+history their `[S1]` markers are removed and they are labelled as chat turns,
+not evidence. When more than `ASK_SUMMARY_TRIGGER_MESSAGES` (8) older
+unsummarised messages exist, one extra LLM call folds them into a rolling
+summary (`summary-v1`, at most `ASK_SUMMARY_MAX_TOKENS` 300); failure is
+reported as `summary_unavailable` and never fails the answer. A short
+follow-up (5 words or fewer) borrows the previous user question for retrieval;
+there is no model rewrite. Conversations are capped at
+`ASK_MAX_CONVERSATION_MESSAGES` (200). Failed asks store nothing.
+
+**API.** `POST /ask` body: `question` (1 to 2000 chars), optional `project_id`,
+`document_ids`, `conversation_id`, `rerank`, `max_output_tokens`. Response:
+`conversation_id`, `status` (`answered` or `insufficient_evidence`), `reason`,
+`answer`, `citations`, `related_sources`, `retrieval` (query kind, queries used,
+hits, evidence used and omitted, timings, degradation), `generation` (model,
+prompt version, token estimates and limits, provider usage, history included
+and dropped, stop reason, latency) and `degraded`. Errors: 404
+`conversation_not_found` / `project_not_found`, 409 `conversation_full`, 422
+`context_too_large`, 429 `search_busy` / `llm_rate_limited`, 502
+`llm_invalid_response`, 503 `llm_not_configured` / `llm_unavailable` /
+`retrieval_unavailable`, 504 `llm_timeout` / `search_timeout`. Concurrent asks
+are limited by `ASK_MAX_CONCURRENT` (4). `/search` is unchanged.
+
+**Streaming** is not implemented. Citations are validated on the complete
+text and a rejected answer must never reach the client, so streaming needs a
+buffer-then-release design that gains little here. Deferred.
+
+**Generation evaluation.** `backend/evaluation/generation/` has 6 synthetic
+cases with hand-written expectations and scripted model outputs (faithful and
+failure variants). The default run uses a fake provider, so it verifies
+DevBridge's controls, not any model's quality; relevance and faithfulness are
+keyword proxies. Claim-level variants (a valid
+id on a contradictory or invented claim) are reported separately and the
+detection rate is below 1.0 by design: 2 of 5 are flagged and 3 are missed.
+`--provider anthropic` runs the real model once per case and
+writes a separately labelled file; it is billed and has not been run. Retrieval
+evaluation (`backend/evaluation/`) is separate.
+
+**Migration.** Run `alembic upgrade head` against the development database to
+create the conversation tables. The migration-chain test was updated for the
+new head and passed against `devbridge_migration_test_db` on 2026-12-17; the
+migration was applied to `devbridge_db` on 2026-12-17: the schema was stamped at `62bf70955f2d` (it matched that revision exactly), then `alembic upgrade head` ran, so `devbridge_db` is at `e7b1c5d93a42`. Existing projects and records were untouched and `DevBridge Default Project` was added as project id 2.
 
 ## Core Design Principles
 
@@ -556,7 +906,7 @@ existence and rotation have not been confirmed.
 ## Planned Features
 
 1. Structured engineering knowledge capture.
-2. Document ingestion and processing.
+2. Document ingestion and processing (implemented in Milestone 3A; see above).
 3. Engineering knowledge search and question answering using RAG.
 4. Similar historical task discovery.
 5. Reusable implementation and component recommendations.
@@ -566,8 +916,6 @@ existence and rotation have not been confirmed.
 
 The following technologies are planned for evaluation and are not yet implemented:
 
-- Vector database: Qdrant
-- Embeddings: Sentence Transformers or another suitable embedding provider
 - LLM integration: To be selected
 - Frontend: React and TypeScript
 - Hybrid retrieval: Vector and keyword search

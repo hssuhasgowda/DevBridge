@@ -7,6 +7,9 @@ reports/
 # Python virtual environment
 .venv/
 
+# Local Qdrant storage
+qdrant_data/
+
 # Python cache
 __pycache__/
 *.py[cod]

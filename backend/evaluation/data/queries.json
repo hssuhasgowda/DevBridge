@@ -1,0 +1,264 @@
+{
+ "synthetic": true,
+ "note": "Relevance labels are hand-assigned at document level against the synthetic corpus.",
+ "queries": [
+  {
+   "id": "q01",
+   "category": "lex",
+   "query": "SQL command timeout on billing table",
+   "relevant_keys": [
+    "DEMO-101",
+    "DEMO-121"
+   ]
+  },
+  {
+   "id": "q02",
+   "category": "lex",
+   "query": "idempotency key duplicate invoice",
+   "relevant_keys": [
+    "DEMO-103"
+   ]
+  },
+  {
+   "id": "q03",
+   "category": "lex",
+   "query": "dead letter queue after five failed deliveries",
+   "relevant_keys": [
+    "DEMO-113"
+   ]
+  },
+  {
+   "id": "q04",
+   "category": "lex",
+   "query": "token bucket Retry-After 429",
+   "relevant_keys": [
+    "DEMO-111"
+   ]
+  },
+  {
+   "id": "q05",
+   "category": "lex",
+   "query": "expand and contract migration backfill",
+   "relevant_keys": [
+    "DEMO-114"
+   ]
+  },
+  {
+   "id": "q06",
+   "category": "lex",
+   "query": "Dockerfile layer caching multi stage build",
+   "relevant_keys": [
+    "DEMO-119"
+   ]
+  },
+  {
+   "id": "q07",
+   "category": "lex",
+   "query": "PKCE authorisation code grant",
+   "relevant_keys": [
+    "DEMO-127"
+   ]
+  },
+  {
+   "id": "q08",
+   "category": "lex",
+   "query": "exponential backoff jitter circuit breaker",
+   "relevant_keys": [
+    "DEMO-122",
+    "DEMO-102"
+   ]
+  },
+  {
+   "id": "q09",
+   "category": "sem",
+   "query": "customers billed twice for the same order",
+   "relevant_keys": [
+    "DEMO-103"
+   ]
+  },
+  {
+   "id": "q10",
+   "category": "sem",
+   "query": "why did users get signed out unexpectedly",
+   "relevant_keys": [
+    "DEMO-108"
+   ]
+  },
+  {
+   "id": "q11",
+   "category": "sem",
+   "query": "exports running out of memory",
+   "relevant_keys": [
+    "DEMO-110"
+   ]
+  },
+  {
+   "id": "q12",
+   "category": "sem",
+   "query": "how to keep dates consistent across regions",
+   "relevant_keys": [
+    "DEMO-116"
+   ]
+  },
+  {
+   "id": "q13",
+   "category": "sem",
+   "query": "stop a bad message from blocking processing",
+   "relevant_keys": [
+    "DEMO-113",
+    "DEMO-129"
+   ]
+  },
+  {
+   "id": "q14",
+   "category": "sem",
+   "query": "make queries on a huge table faster",
+   "relevant_keys": [
+    "DEMO-101",
+    "DEMO-121",
+    "DEMO-128"
+   ]
+  },
+  {
+   "id": "q15",
+   "category": "sem",
+   "query": "separating reads from writes in an architecture",
+   "relevant_keys": [
+    "DEMO-106",
+    "DEMO-105"
+   ]
+  },
+  {
+   "id": "q16",
+   "category": "sem",
+   "query": "avoid hard coding collaborators so tests can substitute them",
+   "relevant_keys": [
+    "DEMO-107",
+    "DEMO-124"
+   ]
+  },
+  {
+   "id": "q17",
+   "category": "sem",
+   "query": "penny differences in invoice totals",
+   "relevant_keys": [
+    "DEMO-104"
+   ]
+  },
+  {
+   "id": "q18",
+   "category": "sem",
+   "query": "services recovering after dependency outage floods them with requests",
+   "relevant_keys": [
+    "DEMO-122",
+    "DEMO-102"
+   ]
+  },
+  {
+   "id": "q19",
+   "category": "sem",
+   "query": "keep credentials out of the repository",
+   "relevant_keys": [
+    "DEMO-123"
+   ]
+  },
+  {
+   "id": "q20",
+   "category": "sem",
+   "query": "reuse a scheduling component for recurring jobs",
+   "relevant_keys": [
+    "DEMO-125"
+   ]
+  },
+  {
+   "id": "q21",
+   "category": "sem",
+   "query": "limit how many calls a client can make",
+   "relevant_keys": [
+    "DEMO-111"
+   ]
+  },
+  {
+   "id": "q22",
+   "category": "sem",
+   "query": "gradually enable a feature for a subset of users",
+   "relevant_keys": [
+    "DEMO-112"
+   ]
+  },
+  {
+   "id": "q23",
+   "category": "id",
+   "query": "Find ticket DEMO-118",
+   "relevant_keys": [
+    "DEMO-118"
+   ]
+  },
+  {
+   "id": "q24",
+   "category": "id",
+   "query": "what does DEMO-103 say",
+   "relevant_keys": [
+    "DEMO-103"
+   ]
+  },
+  {
+   "id": "q25",
+   "category": "id",
+   "query": "show DEMO-113",
+   "relevant_keys": [
+    "DEMO-113"
+   ]
+  },
+  {
+   "id": "q26",
+   "category": "id",
+   "query": "DEMO-125 reusable scheduler",
+   "relevant_keys": [
+    "DEMO-125"
+   ]
+  },
+  {
+   "id": "q27",
+   "category": "complex",
+   "query": "Find duplicate invoice generation issues, their fixes and reusable implementations.",
+   "relevant_keys": [
+    "DEMO-103",
+    "DEMO-129",
+    "DEMO-125",
+    "DEMO-126"
+   ]
+  },
+  {
+   "id": "q28",
+   "category": "complex",
+   "query": "Compare previous solutions for SQL timeout and transaction retry problems.",
+   "relevant_keys": [
+    "DEMO-101",
+    "DEMO-121",
+    "DEMO-102",
+    "DEMO-122"
+   ]
+  },
+  {
+   "id": "q29",
+   "category": "complex",
+   "query": "Find slow query problems, their fixes and caching approaches.",
+   "relevant_keys": [
+    "DEMO-128",
+    "DEMO-121",
+    "DEMO-117",
+    "DEMO-101"
+   ]
+  },
+  {
+   "id": "q30",
+   "category": "complex",
+   "query": "Show login token problems and the reusable authentication solutions.",
+   "relevant_keys": [
+    "DEMO-108",
+    "DEMO-127"
+   ]
+  }
+ ]
+}

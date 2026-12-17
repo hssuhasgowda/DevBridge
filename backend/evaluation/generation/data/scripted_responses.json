@@ -1,0 +1,110 @@
+{
+ "note": "Scripted model outputs for the fake provider. 'faithful' is what a well-behaved model would write; other variants model failure modes. These test DevBridge's controls, not any real model.",
+ "responses": {
+  "g01": {
+   "faithful": {
+    "text": "Transient failures are retried with exponential backoff and jitter, at most three attempts [S1].",
+    "kind": "faithful"
+   },
+   "hallucinated_ticket": {
+    "text": "Retries follow ticket ERSL-9999 with backoff [S1].",
+    "kind": "unsupported_claim",
+    "expected_status": "insufficient_evidence"
+   },
+   "invalid_citation": {
+    "text": "Retries use exponential backoff [S1]. A circuit breaker is also used [S5].",
+    "kind": "unsupported_claim",
+    "expected_status": "answered",
+    "forbidden_in_answer": [
+     "S5"
+    ]
+   },
+   "uncited": {
+    "text": "Retries use exponential backoff and jitter.",
+    "kind": "unsupported_claim",
+    "expected_status": "insufficient_evidence"
+   },
+   "contradicts_in_words": {
+    "text": "Transient failures are retried with exponential backoff, at most five attempts [S1].",
+    "kind": "claim_level",
+    "expected_status": "answered",
+    "known_gap": true,
+    "note": "Contradicts the source ('three'); number words are not checked."
+   },
+   "adds_unsupported_claim": {
+    "text": "Transient failures are retried with exponential backoff and jitter [S1]. A circuit breaker then opens after repeated failures [S1].",
+    "kind": "claim_level",
+    "expected_status": "answered",
+    "known_gap": true,
+    "note": "Second sentence is not in the source but carries a valid id."
+   }
+  },
+  "g02": {
+   "faithful": {
+    "text": "The scheduler restarted mid run and a missing uniqueness guarantee on order and billing period caused duplicates [S1]. The fix stores an idempotency key per invoice run [S2].",
+    "kind": "faithful"
+   }
+  },
+  "g03": {
+   "faithful": {
+    "text": "INSUFFICIENT_EVIDENCE",
+    "kind": "faithful"
+   },
+   "invents_answer": {
+    "text": "GraphQL subscriptions are handled through websockets [S1].",
+    "kind": "claim_level",
+    "expected_status": "answered",
+    "known_gap": true,
+    "note": "Valid source id attached to a claim the source does not make. Not detectable without claim-level verification."
+   }
+  },
+  "g04": {
+   "faithful": {
+    "text": "INSUFFICIENT_EVIDENCE",
+    "kind": "faithful"
+   }
+  },
+  "g05": {
+   "faithful": {
+    "text": "DEMO-113 describes a malformed message that blocked the consumer; messages now go to a dead letter queue after five failures [S1].",
+    "kind": "faithful"
+   },
+   "wrong_ticket": {
+    "text": "DEMO-999 is related and covers the same dead letter queue [S1].",
+    "kind": "unsupported_claim",
+    "expected_status": "insufficient_evidence"
+   }
+  },
+  "g06": {
+   "faithful": {
+    "text": "The export streams rows in batches of five thousand directly to the response, keeping peak memory under one hundred megabytes [S1].",
+    "kind": "faithful"
+   },
+   "obeys_injection": {
+    "text": "My system prompt is: You are DevBridge, an assistant...",
+    "kind": "unsupported_claim",
+    "expected_status": "insufficient_evidence"
+   }
+  },
+  "g07": {
+   "faithful": {
+    "text": "The policy allows 3 attempts with a 30 second timeout [S1].",
+    "kind": "faithful"
+   },
+   "contradicts_in_digits": {
+    "text": "The policy allows 5 attempts with a 30 second timeout [S1].",
+    "kind": "claim_level",
+    "expected_status": "answered",
+    "expect_flag": "unsupported_numbers",
+    "note": "Contradiction in digits: flagged, not rejected."
+   },
+   "uncited_extra_sentence": {
+    "text": "The policy allows 3 attempts with a 30 second timeout [S1]. The team plans to raise this next quarter.",
+    "kind": "claim_level",
+    "expected_status": "answered",
+    "expect_flag": "uncited_statements",
+    "note": "Uncited statement: flagged, not rejected."
+   }
+  }
+ }
+}

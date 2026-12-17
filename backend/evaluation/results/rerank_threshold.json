@@ -1,0 +1,86 @@
+{
+  "synthetic": true,
+  "note": "30 synthetic documents; 30 labelled queries; 6 hand-written out-of-domain queries. Not a calibration for real documents.",
+  "labelled_queries": 30,
+  "out_of_domain_queries": 6,
+  "score_distribution_relevant_candidates": {
+    "min": -11.391130447387695,
+    "p10": -11.338587760925293,
+    "median": -3.493635416030884,
+    "p90": 6.81473445892334,
+    "max": 8.169609069824219
+  },
+  "score_distribution_irrelevant_candidates": {
+    "min": -11.491706848144531,
+    "p10": -11.462372779846191,
+    "median": -11.407461166381836,
+    "p90": -11.079700469970703,
+    "max": -4.086109161376953
+  },
+  "out_of_domain_top1_scores": [
+    -11.37,
+    -11.34,
+    -11.26,
+    -11.05,
+    -10.91,
+    -10.68
+  ],
+  "by_threshold": [
+    {
+      "threshold": -10.0,
+      "relevant_docs_kept": 36,
+      "relevant_docs_lost": 12,
+      "queries_with_no_relevant_evidence": 4,
+      "mean_irrelevant_chunks_admitted_per_query": 1.43,
+      "out_of_domain_queries_with_any_evidence": 0
+    },
+    {
+      "threshold": -8.0,
+      "relevant_docs_kept": 34,
+      "relevant_docs_lost": 14,
+      "queries_with_no_relevant_evidence": 4,
+      "mean_irrelevant_chunks_admitted_per_query": 0.37,
+      "out_of_domain_queries_with_any_evidence": 0
+    },
+    {
+      "threshold": -6.0,
+      "relevant_docs_kept": 30,
+      "relevant_docs_lost": 18,
+      "queries_with_no_relevant_evidence": 4,
+      "mean_irrelevant_chunks_admitted_per_query": 0.13,
+      "out_of_domain_queries_with_any_evidence": 0
+    },
+    {
+      "threshold": -4.0,
+      "relevant_docs_kept": 25,
+      "relevant_docs_lost": 23,
+      "queries_with_no_relevant_evidence": 6,
+      "mean_irrelevant_chunks_admitted_per_query": 0.0,
+      "out_of_domain_queries_with_any_evidence": 0
+    },
+    {
+      "threshold": -2.0,
+      "relevant_docs_kept": 23,
+      "relevant_docs_lost": 25,
+      "queries_with_no_relevant_evidence": 8,
+      "mean_irrelevant_chunks_admitted_per_query": 0.0,
+      "out_of_domain_queries_with_any_evidence": 0
+    },
+    {
+      "threshold": 0.0,
+      "relevant_docs_kept": 20,
+      "relevant_docs_lost": 28,
+      "queries_with_no_relevant_evidence": 11,
+      "mean_irrelevant_chunks_admitted_per_query": 0.0,
+      "out_of_domain_queries_with_any_evidence": 0
+    },
+    {
+      "threshold": 2.0,
+      "relevant_docs_kept": 17,
+      "relevant_docs_lost": 31,
+      "queries_with_no_relevant_evidence": 14,
+      "mean_irrelevant_chunks_admitted_per_query": 0.0,
+      "out_of_domain_queries_with_any_evidence": 0
+    }
+  ]
+}

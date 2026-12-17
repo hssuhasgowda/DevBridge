@@ -26,22 +26,46 @@ from backend.tests.database_safety import (
     run_validated_migration_downgrade,
     validate_migration_object_inventory,
 )
+from backend.tests.document_schema_verification import (
+    DOCUMENT_RELATIONS,
+    DOCUMENT_SEQUENCES,
+    DOCUMENT_TABLES,
+    verify_document_tables,
+)
 
 pytestmark = pytest.mark.migration
 
 ROOT = Path(__file__).resolve().parents[2]
 ALEMBIC_INI = ROOT / "alembic.ini"
-HEAD_REVISION = "8d937c4a16b1"
-EXPECTED_TABLES = {
+HEAD_REVISION = "e7b1c5d93a42"
+# The previous head, recognised only as a starting state: a migration
+# database left at this revision by an earlier run is reset to base.
+PREVIOUS_HEAD_REVISION = "8d937c4a16b1"
+PREVIOUS_HEAD_TABLES = {
     "alembic_version",
     "projects",
     "implementation_records",
 }
+DOCUMENT_HEAD_REVISION = "c4a9e2b7d315"
+CONVERSATION_TABLES = {"conversations", "conversation_messages"}
+CONVERSATION_SEQUENCES = {"conversation_messages_id_seq"}
+CONVERSATION_RELATIONS = {
+    ("public", "table", "conversations"),
+    ("public", "table", "conversation_messages"),
+    ("public", "sequence", "conversation_messages_id_seq"),
+    ("public", "index", "conversations_pkey"),
+    ("public", "index", "ix_conversations_project_id"),
+    ("public", "index", "conversation_messages_pkey"),
+    ("public", "index", "uq_conversation_messages_sequence"),
+}
+EXPECTED_TABLES = (
+    PREVIOUS_HEAD_TABLES | set(DOCUMENT_TABLES) | CONVERSATION_TABLES
+)
 BASE_RELATIONS = {
     ("public", "table", "alembic_version"),
     ("public", "index", "alembic_version_pkc"),
 }
-HEAD_RELATIONS = BASE_RELATIONS | {
+PREVIOUS_HEAD_RELATIONS = BASE_RELATIONS | {
     ("public", "table", "projects"),
     ("public", "table", "implementation_records"),
     ("public", "sequence", "projects_id_seq"),
@@ -50,6 +74,8 @@ HEAD_RELATIONS = BASE_RELATIONS | {
     ("public", "index", "uq_projects_name"),
     ("public", "index", "implementation_records_pkey"),
 }
+DOCUMENT_HEAD_RELATIONS = PREVIOUS_HEAD_RELATIONS | DOCUMENT_RELATIONS
+HEAD_RELATIONS = DOCUMENT_HEAD_RELATIONS | CONVERSATION_RELATIONS
 
 
 def _column_type_matches(actual, expected) -> bool:
@@ -199,21 +225,99 @@ def _verify_constraints_and_indexes(connection: Connection) -> None:
         } == expected_index_columns
 
 
-def _verify_head_schema(connection: Connection) -> None:
+def _verify_conversation_tables(connection: Connection) -> None:
     inspector = inspect(connection)
-    _verify_database_object_inventory(
-        connection,
-        HEAD_RELATIONS,
-    )
+    columns = {
+        "conversations": {
+            "id", "project_id", "summary", "summarised_through",
+            "created_at", "updated_at", "is_deleted", "deleted_at",
+        },
+        "conversation_messages": {
+            "id", "conversation_id", "sequence", "role", "content",
+            "details", "created_at",
+        },
+    }  # fmt: skip
+    for table_name, names in columns.items():
+        actual = {
+            column["name"]
+            for column in inspector.get_columns(table_name, schema="public")
+        }
+        assert actual == names, f"Unexpected columns in {table_name}."
+    checks = {
+        "conversations": {
+            "ck_conversations_soft_delete_state",
+            "ck_conversations_summarised_through",
+        },
+        "conversation_messages": {
+            "ck_conversation_messages_role",
+            "ck_conversation_messages_sequence",
+        },
+    }
+    for table_name, names in checks.items():
+        actual = {
+            check["name"]
+            for check in inspector.get_check_constraints(
+                table_name, schema="public"
+            )
+        }
+        assert actual == names, f"Unexpected checks on {table_name}."
+    foreign_keys = {
+        (table, fk["name"], fk["referred_table"], fk["options"].get("ondelete"))
+        for table in columns
+        for fk in inspector.get_foreign_keys(table, schema="public")
+    }
+    assert foreign_keys == {
+        ("conversations", "fk_conversations_project", "projects", "RESTRICT"),
+        (
+            "conversation_messages",
+            "fk_conversation_messages_conversation",
+            "conversations",
+            "RESTRICT",
+        ),
+    }
+    unique = {
+        (constraint["name"], tuple(constraint["column_names"]))
+        for constraint in inspector.get_unique_constraints(
+            "conversation_messages", schema="public"
+        )
+    }
+    assert unique == {
+        ("uq_conversation_messages_sequence", ("conversation_id", "sequence"))
+    }
+
+
+def _verify_head_schema(
+    connection: Connection,
+    *,
+    with_documents: bool = True,
+    with_conversations: bool = True,
+) -> None:
+    inspector = inspect(connection)
+    expected_relations = set(PREVIOUS_HEAD_RELATIONS)
+    expected_tables = set(PREVIOUS_HEAD_TABLES)
+    if with_documents:
+        expected_relations |= DOCUMENT_RELATIONS
+        expected_tables |= set(DOCUMENT_TABLES)
+    if with_conversations:
+        expected_relations |= CONVERSATION_RELATIONS
+        expected_tables |= CONVERSATION_TABLES
+    _verify_database_object_inventory(connection, expected_relations)
     tables = set(inspector.get_table_names(schema="public"))
-    assert tables == EXPECTED_TABLES, (
+    assert tables == expected_tables, (
         "Migration schema contains unexpected or missing tables."
     )
     assert inspector.get_view_names(schema="public") == []
-    assert set(inspector.get_sequence_names(schema="public")) == {
+    expected_sequences = {
         "projects_id_seq",
         "implementation_records_id_seq",
     }
+    if with_documents:
+        expected_sequences |= DOCUMENT_SEQUENCES
+    if with_conversations:
+        expected_sequences |= CONVERSATION_SEQUENCES
+    assert set(inspector.get_sequence_names(schema="public")) == (
+        expected_sequences
+    )
 
     _verify_columns(connection)
     _verify_constraints_and_indexes(connection)
@@ -229,6 +333,22 @@ def _verify_head_schema(connection: Connection) -> None:
         text("SELECT count(*) FROM public.implementation_records")
     ).scalar_one()
     assert record_count == 0
+
+    if with_documents:
+        verify_document_tables(connection)
+        for table in DOCUMENT_TABLES:
+            row_count = connection.execute(
+                text(f"SELECT count(*) FROM public.{table}")  # noqa: S608
+            ).scalar_one()
+            assert row_count == 0, f"Unexpected rows in {table}."
+
+    if with_conversations:
+        _verify_conversation_tables(connection)
+        for table in sorted(CONVERSATION_TABLES):
+            row_count = connection.execute(
+                text(f"SELECT count(*) FROM public.{table}")  # noqa: S608
+            ).scalar_one()
+            assert row_count == 0, f"Unexpected rows in {table}."
 
 
 def _verify_base_state(connection: Connection) -> None:
@@ -258,6 +378,20 @@ def _verify_head_state(connection: Connection) -> None:
     revision = MigrationContext.configure(connection).get_current_revision()
     assert revision == HEAD_REVISION
     _verify_head_schema(connection)
+
+
+def _verify_previous_head_state(connection: Connection) -> None:
+    revision = MigrationContext.configure(connection).get_current_revision()
+    assert revision == PREVIOUS_HEAD_REVISION
+    _verify_head_schema(
+        connection, with_documents=False, with_conversations=False
+    )
+
+
+def _verify_document_head_state(connection: Connection) -> None:
+    revision = MigrationContext.configure(connection).get_current_revision()
+    assert revision == DOCUMENT_HEAD_REVISION
+    _verify_head_schema(connection, with_conversations=False)
 
 
 def _run_migration_phase(
@@ -540,8 +674,17 @@ def test_migration_chain_upgrade_downgrade_reupgrade():
             if revision is None:
                 _verify_base_state(connection)
                 connection.commit()
-            elif revision == HEAD_REVISION:
-                _verify_head_state(connection)
+            elif revision in (
+                HEAD_REVISION,
+                DOCUMENT_HEAD_REVISION,
+                PREVIOUS_HEAD_REVISION,
+            ):
+                if revision == HEAD_REVISION:
+                    _verify_head_state(connection)
+                elif revision == DOCUMENT_HEAD_REVISION:
+                    _verify_document_head_state(connection)
+                else:
+                    _verify_previous_head_state(connection)
                 connection.commit()
                 _run_downgrade(
                     config,

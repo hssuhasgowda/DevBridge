@@ -1,0 +1,216 @@
+{
+ "synthetic": true,
+ "note": "Synthetic engineering documents written for evaluation. Not real project data.",
+ "documents": [
+  {
+   "document_id": 1,
+   "key": "DEMO-101",
+   "name": "demo-101-sql-timeout-report.pdf",
+   "title": "SQL timeout investigation",
+   "text": "Nightly invoice batch jobs failed with SQL command timeout errors after the table grew past forty million rows. The fix added a covering index on customer and billing date and raised the command timeout from thirty to ninety seconds. Query plans confirmed the scan was replaced by an index seek."
+  },
+  {
+   "document_id": 2,
+   "key": "DEMO-102",
+   "name": "demo-102-transaction-retry-pattern.pdf",
+   "title": "Transaction retry pattern",
+   "text": "Deadlocks and transient failures are handled by wrapping the unit of work in a retry policy with exponential backoff and jitter. Only serialisation failures and deadlock victims are retried, three attempts at most. Every retried operation must be idempotent so a repeat cannot double charge a customer."
+  },
+  {
+   "document_id": 3,
+   "key": "DEMO-103",
+   "name": "demo-103-duplicate-invoice-incident.pdf",
+   "title": "Duplicate invoice incident",
+   "text": "Customers received two invoices for one order when the scheduler restarted mid run. Root cause was a missing uniqueness guarantee on order and billing period. The fix stores an idempotency key per invoice run and rejects a second insert with the same key."
+  },
+  {
+   "document_id": 4,
+   "key": "DEMO-104",
+   "name": "demo-104-invoice-calculation-rounding.pdf",
+   "title": "Invoice calculation rounding",
+   "text": "Invoice totals differed by one penny because tax was rounded per line instead of per invoice. The corrected calculation sums unrounded line amounts, applies tax once and rounds half up at the end. Regression tests cover multi currency and discount cases."
+  },
+  {
+   "document_id": 5,
+   "key": "DEMO-105",
+   "name": "demo-105-event-sourcing-guide.pdf",
+   "title": "Event sourcing guide",
+   "text": "Event sourcing stores every state change as an immutable event and rebuilds aggregates by replaying them. Snapshots shorten replay time for long lived aggregates. Projections build read models and can be rebuilt from the event log when requirements change."
+  },
+  {
+   "document_id": 6,
+   "key": "DEMO-106",
+   "name": "demo-106-cqrs-overview.pdf",
+   "title": "CQRS overview",
+   "text": "Command query responsibility segregation separates the write model from the read model. Commands change state through aggregates while queries read denormalised views. The split lets each side scale and evolve independently, at the cost of eventual consistency."
+  },
+  {
+   "document_id": 7,
+   "key": "DEMO-107",
+   "name": "demo-107-dependency-injection-notes.pdf",
+   "title": "Dependency injection notes",
+   "text": "Dependency injection passes collaborators into a class instead of constructing them inside it. FastAPI supplies dependencies through Depends, which makes services easy to replace with fakes in tests. Keep the composition root in one place at application start up."
+  },
+  {
+   "document_id": 8,
+   "key": "DEMO-108",
+   "name": "demo-108-auth-token-expiry.pdf",
+   "title": "Authentication token expiry",
+   "text": "Users were logged out unexpectedly because access tokens expired after fifteen minutes and the refresh call raced with parallel requests. The solution serialises refresh through a single in flight promise and retries the failed request once with the new token."
+  },
+  {
+   "document_id": 9,
+   "key": "DEMO-109",
+   "name": "demo-109-pagination-component.pdf",
+   "title": "Reusable pagination component",
+   "text": "A reusable pagination component supports cursor and offset modes, keyboard navigation and server driven page sizes. It is shared by the audit log and the customer list. Props are typed and the component has no knowledge of the data source."
+  },
+  {
+   "document_id": 10,
+   "key": "DEMO-110",
+   "name": "demo-110-csv-export-memory.pdf",
+   "title": "CSV export memory issue",
+   "text": "Large CSV exports exhausted memory because the whole result set was loaded before writing. The export now streams rows in batches of five thousand through a generator and writes directly to the response. Peak memory dropped from several gigabytes to under one hundred megabytes."
+  },
+  {
+   "document_id": 11,
+   "key": "DEMO-111",
+   "name": "demo-111-api-rate-limiting.pdf",
+   "title": "API rate limiting",
+   "text": "Public endpoints use a token bucket limiter keyed by client identifier. Bursts up to fifty requests are allowed and the bucket refills at ten tokens per second. Exceeded limits return status 429 with a Retry-After header."
+  },
+  {
+   "document_id": 12,
+   "key": "DEMO-112",
+   "name": "demo-112-feature-flag-rollout.pdf",
+   "title": "Feature flag rollout",
+   "text": "New features ship behind flags and roll out to one percent, ten percent and then everyone. Flags are evaluated server side and cached for a minute. Stale flags are removed within two sprints of full rollout to avoid dead code paths."
+  },
+  {
+   "document_id": 13,
+   "key": "DEMO-113",
+   "name": "demo-113-message-queue-poison.pdf",
+   "title": "Poison message handling",
+   "text": "A malformed message blocked the consumer because it was retried forever. Consumers now count delivery attempts, move the message to a dead letter queue after five failures and raise an alert. Operators can replay dead letters after the fix is deployed."
+  },
+  {
+   "document_id": 14,
+   "key": "DEMO-114",
+   "name": "demo-114-database-migration-checklist.pdf",
+   "title": "Database migration checklist",
+   "text": "Schema changes follow expand and contract. Add the new column as nullable, deploy code that writes both, backfill in batches, switch reads, then drop the old column in a later release. Every migration has a tested downgrade and runs against a copy of production first."
+  },
+  {
+   "document_id": 15,
+   "key": "DEMO-115",
+   "name": "demo-115-logging-standards.pdf",
+   "title": "Logging standards",
+   "text": "Logs are structured JSON with a correlation identifier on every line. Personal data and secrets are never logged. Levels are used consistently: error for failures needing action, warning for recoverable problems, info for business events."
+  },
+  {
+   "document_id": 16,
+   "key": "DEMO-116",
+   "name": "demo-116-timezone-bug.pdf",
+   "title": "Timezone reporting bug",
+   "text": "Daily reports showed missing orders around midnight because timestamps were stored in local time. All timestamps are now stored in UTC and converted to the customer timezone only at presentation. Daylight saving transitions are covered by tests."
+  },
+  {
+   "document_id": 17,
+   "key": "DEMO-117",
+   "name": "demo-117-cache-invalidation.pdf",
+   "title": "Cache invalidation strategy",
+   "text": "Reference data is cached in memory with a five minute time to live. Writes publish an invalidation event so other nodes evict the key immediately. Stampedes are prevented by allowing only one node to rebuild an expired entry."
+  },
+  {
+   "document_id": 18,
+   "key": "DEMO-118",
+   "name": "demo-118-ersl-billing-overview.pdf",
+   "title": "ERSL billing overview",
+   "text": "The ERSL billing service calculates charges, generates invoices and sends them to the ledger. It reads usage from the metering store nightly. Ticket DEMO-118 tracks the planned split of invoice generation into its own worker."
+  },
+  {
+   "document_id": 19,
+   "key": "DEMO-119",
+   "name": "demo-119-docker-build-slow.pdf",
+   "title": "Slow container builds",
+   "text": "Container builds took twenty minutes because dependencies were reinstalled on every change. Reordering the Dockerfile so the requirements file is copied first allows layer caching. A multi stage build also shrank the final image by sixty percent."
+  },
+  {
+   "document_id": 20,
+   "key": "DEMO-120",
+   "name": "demo-120-code-review-guidelines.pdf",
+   "title": "Code review guidelines",
+   "text": "Reviews focus on correctness, readability and test coverage before style. Pull requests stay under four hundred lines where possible. Authors respond to every comment and reviewers approve only when all blocking issues are resolved."
+  },
+  {
+   "document_id": 21,
+   "key": "DEMO-121",
+   "name": "demo-121-sql-index-tuning.pdf",
+   "title": "SQL index tuning",
+   "text": "Slow queries were found with the statement statistics view and fixed by adding composite indexes that match filter then sort order. Unused indexes were dropped to speed up writes. Each change was verified with the query plan before and after."
+  },
+  {
+   "document_id": 22,
+   "key": "DEMO-122",
+   "name": "demo-122-retry-storm-outage.pdf",
+   "title": "Retry storm outage",
+   "text": "A downstream outage was prolonged because every client retried immediately and without limit. Introducing exponential backoff, jitter and a circuit breaker allowed the service to recover. Retries now stop after three attempts."
+  },
+  {
+   "document_id": 23,
+   "key": "DEMO-123",
+   "name": "demo-123-secrets-management.pdf",
+   "title": "Secrets management",
+   "text": "Credentials live in a secrets manager and are injected at runtime, never committed to source control. Rotation happens every ninety days and after any suspected exposure. Services authenticate with short lived identities."
+  },
+  {
+   "document_id": 24,
+   "key": "DEMO-124",
+   "name": "demo-124-unit-test-fixtures.pdf",
+   "title": "Unit test fixtures",
+   "text": "Shared fixtures create a clean database transaction per test and roll it back afterwards. Factories build valid entities with sensible defaults so tests state only what matters. Slow integration tests are marked and run separately."
+  },
+  {
+   "document_id": 25,
+   "key": "DEMO-125",
+   "name": "demo-125-report-scheduler-reuse.pdf",
+   "title": "Reusable report scheduler",
+   "text": "A reusable scheduler component runs report jobs from a cron expression, records each run and skips a run when the previous one is still active. Customer statements and audit exports both use it. Job definitions are stored as configuration."
+  },
+  {
+   "document_id": 26,
+   "key": "DEMO-126",
+   "name": "demo-126-invoice-pdf-rendering.pdf",
+   "title": "Invoice PDF rendering",
+   "text": "Invoice documents are rendered from templates with a headless renderer. Fonts are embedded to keep output identical across servers. Rendering is queued so a spike in invoice generation does not block the web tier."
+  },
+  {
+   "document_id": 27,
+   "key": "DEMO-127",
+   "name": "demo-127-oauth-login-flow.pdf",
+   "title": "OAuth login flow",
+   "text": "The login flow uses the authorisation code grant with PKCE. After the callback the server exchanges the code for tokens and stores the refresh token encrypted. Session cookies are HTTP only and same site."
+  },
+  {
+   "document_id": 28,
+   "key": "DEMO-128",
+   "name": "demo-128-slow-dashboard-query.pdf",
+   "title": "Slow dashboard query",
+   "text": "The dashboard took twelve seconds because it issued one query per widget. Combining widgets into a single aggregated query and caching the result for sixty seconds brought load time under one second."
+  },
+  {
+   "document_id": 29,
+   "key": "DEMO-129",
+   "name": "demo-129-idempotent-consumer.pdf",
+   "title": "Idempotent message consumer",
+   "text": "Consumers record processed message identifiers in a table inside the same transaction as the business change. A redelivered message is detected by the unique identifier and acknowledged without repeating the effect."
+  },
+  {
+   "document_id": 30,
+   "key": "DEMO-130",
+   "name": "demo-130-monolith-modules.pdf",
+   "title": "Modular monolith boundaries",
+   "text": "The application is a modular monolith. Each module exposes a small public interface and owns its tables. Cross module calls go through the interface, which keeps a later extraction to a service possible without rewriting callers."
+  }
+ ]
+}

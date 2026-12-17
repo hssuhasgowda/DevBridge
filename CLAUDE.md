@@ -27,30 +27,33 @@ Implemented:
 - API routers and shared dependencies.
 - Soft-delete support with a temporary system actor (`system:devbridge`).
 - Pydantic validation.
-- Alembic migrations (initial schema and default-project seed).
+- Alembic migrations (initial schema, default-project seed, document ingestion tables).
+- Milestone 3A document ingestion: document, version and chunk models; migration `c4a9e2b7d315` (migration-chain test passed against `devbridge_migration_test_db` on 2026-12-09: base -> head -> base -> head; CI not run); PDF validation (signature within the first 1,024 bytes), pypdf extraction behind a replaceable interface, normalisation, hashing, token-budgeted chunking; local `BAAI/bge-small-en-v1.5` embeddings (Sentence Transformers, 384 dimensions); identity-based incremental comparison; one shared Qdrant collection (cosine, deterministic point ids); claim/synchronise/complete consistency protocol with lease, retry and `reconcile`; `POST /documents` and `POST /documents/{id}/reconcile`. Details in README ("Document ingestion"). Milestone 3B hybrid retrieval: `POST /search` (query classification and decomposition, exact identifier lookup, dense BGE, BM25 sparse vector, RRF, PostgreSQL eligibility, cross-encoder reranking, degradation reporting, per-stage timings); a collection created before 3B lacks the sparse vector and needs a new `QDRANT_COLLECTION` plus `rebuild_vectors` (README, "Hybrid retrieval"); `backend/evaluation/` holds a synthetic evaluation. HNSW is configured but not exercised (local Qdrant is exact search). Milestone 4 grounded answers: `POST /ask` (Anthropic SDK, default `claude-haiku-4-5-20251001`, key only from `ANTHROPIC_API_KEY` in the process environment), evidence and history token budgeting, versioned prompt, citation validation and insufficient-evidence fallback, project-scoped PostgreSQL conversations with rolling summary (migration `e7b1c5d93a42`, migration-tested and applied to `devbridge_db` on 2026-12-17), `backend/evaluation/generation/`. No streaming, no per-user authentication (isolation is by project and conversation id), no real-model run has been made. See README ("Grounded answers"). The real model has been exercised once outside the test suite; ordinary tests use fakes and in-memory Qdrant.
 - Ruff linting (`pyproject.toml`) and a GitHub Actions workflow with isolated jobs.
 - Automated tests: ordinary database-backed, opt-in integration and opt-in migration-chain.
 
 Test status (locally verified in part; GitHub Actions not yet verified):
-- Collection: 401 tests, 398 ordinary, 2 integration (`-m integration`), 1 migration
+- Collection: 930 tests, 927 ordinary, 2 integration (`-m integration`), 1 migration
   (`-m migration`), no overlap, no collection errors.
-- Ordinary suite: `python -m pytest` against `devbridge_test_db` gave **398 passed, 0 failed,
+- Ordinary suite: `python -m pytest` against `devbridge_test_db` gave **927 passed, 0 failed,
   0 skipped, 3 deselected**, exit code 0, after the final safety changes (verified).
-- Integration tests: last run 2 passed, 0 failed, 0 skipped against
-  `devbridge_integration_test_db`, before the loopback, process-only and PostgreSQL-variable
-  safety changes. NOT re-run since; they need their process environment variables.
-- Migration test: last run 1 passed, 0 failed, 0 skipped against `devbridge_migration_test_db`
-  (`base -> head -> base -> head`, finishing at `8d937c4a16b1`), before those safety changes.
-  NOT re-run since; it needs its process environment variables and destructive flags.
+- Integration tests: 2 passed, 0 failed, 0 skipped against `devbridge_integration_test_db`
+  on 2026-12-17, after the loopback, process-only and PostgreSQL-variable safety changes
+  (database at `8d937c4a16b1`, intentionally not migrated further; the tests use only
+  `projects` and `implementation_records`). Both live-identity checks passed and the test
+  record was soft-deleted by cleanup.
+- Migration test: 1 passed, 0 failed, 0 skipped against `devbridge_migration_test_db` on
+  2026-12-17 (`base -> head -> base -> head`, finishing at `e7b1c5d93a42`, including the
+  conversation tables), after the safety changes. Not re-run in CI.
 - Targeted database-free tests (`test_database_safety.py`, `test_migration_safety.py`,
   `test_environment_loading.py`): 324 passed. `ruff check .`, an AST syntax check of 47 files
   and `pip check` were clean. The existing Starlette/httpx `StarletteDeprecationWarning`
   appears in runs and is not a failure.
 - NOT verified: the GitHub Actions workflow has not run, so there is no CI result and its
-  job isolation, artifact uploads and report minimums (398 / 2 / 1) are untested. The
+  job isolation, artifact uploads and report minimums (927 / 2 / 1) are untested. The
   `DEVBRIDGE_CI_DB_PASSWORD` secret's existence and rotation are unconfirmed. Do not report
-  CI as passing, and do not describe the work as complete, until the integration and
-  migration suites have been re-run and the workflow has run successfully on GitHub.
+  CI as passing, and do not describe the work as complete, until the workflow has run
+  successfully on GitHub.
 - CI prerequisite: the workflow needs a GitHub repository secret named
   `DEVBRIDGE_CI_DB_PASSWORD` (Settings -> Secrets and variables -> Actions), containing only
   letters and digits because it is embedded in PostgreSQL connection URLs. It is exposed only
@@ -86,10 +89,6 @@ the intended database and verify the live target first. The migration test is de
 (it drops and recreates the schema and seed) and is limited to `devbridge_migration_test_db`.
 
 Planned:
-- Document upload and ingestion.
-- Text extraction and chunking.
-- Embedding generation.
-- Qdrant vector storage.
 - RAG-based engineering knowledge Q&A.
 - Similar historical task discovery.
 - React and TypeScript frontend.
@@ -110,8 +109,9 @@ Do not describe planned functionality as already implemented.
 - HTTPX
 - Ruff (linting)
 - GitHub Actions (CI)
+- Sentence Transformers, Qdrant, pypdf (ingestion)
 
-Future technologies such as Qdrant, Sentence Transformers, an LLM provider, React and TypeScript are not yet part of the implemented MVP.
+Qdrant (qdrant-client), Sentence Transformers (BAAI/bge-small-en-v1.5), pypdf and python-multipart are implemented for ingestion. An LLM provider, React and TypeScript are not yet part of the implemented MVP.
 
 ## 4. Architecture Principles
 
