@@ -32,6 +32,12 @@ class ApproxTokenCounter:
     identifiers, numbers and non-Latin text can tokenise at fewer characters
     per token and exceed it. The context safety margin and the provider's
     reported usage exist because of that uncertainty.
+
+    The same heuristic is used with Ollama, whose model tokenisers (for
+    example Qwen's) differ from Claude's and have no counting endpoint. The
+    estimate can be low for code and non-English text; the Ollama provider
+    therefore sends ``truncate: false`` so an over-long prompt is refused, not
+    silently cut.
     """
 
     def __init__(self, chars_per_token: float = 3.0) -> None:

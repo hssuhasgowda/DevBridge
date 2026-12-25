@@ -804,7 +804,7 @@ The assembler never truncates the question or the system prompt (if they alone
 exceed the limit the request fails with 422 `context_too_large`), then:
 
 1. Evidence, up to `ASK_EVIDENCE_TOKEN_BUDGET` (6000) and
-   `ASK_MAX_EVIDENCE_CHUNKS` (8), in retrieval rank order. Skipped: hits the
+   `ASK_MAX_EVIDENCE_CHUNKS` (8 for Anthropic, 1 for Ollama; see "Ollama"), in retrieval rank order. Skipped: hits the
    cross-encoder scored below `ASK_MIN_RERANK_SCORE` (-4.0, provisional;
    identifier matches are exempt), exact and near duplicates (90% term
    overlap), and any chunk that does not fit (a smaller later one may).
@@ -921,6 +921,94 @@ evaluation (`backend/evaluation/`) is separate.
 create the conversation tables. The migration-chain test was updated for the
 new head and passed against `devbridge_migration_test_db` on 2026-12-17; the
 migration was applied to `devbridge_db` on 2026-12-17: the schema was stamped at `62bf70955f2d` (it matched that revision exactly), then `alembic upgrade head` ran, so `devbridge_db` is at `e7b1c5d93a42`. Existing projects and records were untouched and `DevBridge Default Project` was added as project id 2.
+
+## Ollama as an alternative LLM provider
+
+`LLM_PROVIDER=ollama` makes `/ask` use a local Ollama server (`POST /api/chat`,
+no streaming, through the pinned `httpx`). The Anthropic provider is unchanged and
+remains the default. With Ollama selected nothing is sent to Anthropic and
+`ANTHROPIC_API_KEY` is ignored. Retrieval, evidence selection, citation
+validation, history handling and the error contract are the same for both providers.
+
+**Install and set up.**
+
+1. Install Ollama from https://ollama.com and confirm it runs (`ollama --version`;
+   the server listens on `http://localhost:11434`).
+2. Pull a model: `ollama pull qwen2.5:3b`.
+3. Set the variables below in the backend process environment and restart the backend.
+
+**Configuration.**
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `LLM_PROVIDER` | `anthropic` | `anthropic` or `ollama` |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama server |
+| `OLLAMA_MODEL` | `qwen2.5:3b` | Model name as shown by `ollama list` (used instead of `LLM_MODEL`) |
+| `OLLAMA_NUM_CTX` | `8192` | `num_ctx` sent with every request and the window DevBridge budgets against (`LLM_CONTEXT_WINDOW`, if set, wins) |
+| `ASK_MAX_EVIDENCE_CHUNKS` | `8` for Anthropic, `1` for Ollama | Evidence chunks sent to the model. An explicit value overrides the provider default. |
+| `LLM_TIMEOUT_SECONDS` | `30` | Raise to about `120` on CPU (see below) |
+
+Example (PowerShell, from the project root):
+
+```powershell
+$env:LLM_PROVIDER = "ollama"
+$env:LLM_TIMEOUT_SECONDS = "120"
+python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8001
+```
+
+**Evidence limit.** The Ollama default of 1 is a starting point from a small
+experiment, not a tuned or general setting. One chunk cannot answer a question that
+needs several sources; raise `ASK_MAX_EVIDENCE_CHUNKS` for such questions. Anthropic
+keeps its default of 8.
+
+**CPU latency.** Observed on one development machine (CPU inference, `qwen2.5:3b`),
+single runs, model warm-up and machine load not controlled: the first request after
+the model was unloaded took about 40 s for a 765-token prompt; a request with a
+2,756-token prompt took 110.7 s of generation (154.5 s end to end); later requests
+with 767 and 903 prompt tokens took 38.1 s and 22.3 s. Expect tens of seconds per
+answer, and more with larger prompts or a cold model. The frontend's 180 s request
+timeout leaves limited margin.
+
+**Token estimation.** DevBridge budgets with its 3-characters-per-token estimate.
+Ollama has no counting endpoint, so `LLM_TOKEN_PREFLIGHT` is ignored for it, and
+Qwen's tokeniser differs from Claude's. In the recorded runs the estimate was
+above Ollama's reported count (1,458 estimated against 903 reported; 4,707 against
+2,756), but it can be too low for code or non-English text. Ollama silently cuts an
+over-long prompt by default (seen on 0.40.26: 8,523 tokens at `num_ctx` 2048 were
+answered from about 1,000 tokens with no error). The provider therefore sends
+`truncate: false`, which makes Ollama refuse such a prompt with HTTP 400, reported
+as `context_too_large`. An Ollama version that ignores `truncate` would truncate
+silently; this was verified on 0.40.26 only.
+
+**Citation validation is not semantic verification.** For both providers the checks
+only prove that cited ids exist and that at least one is present (see "Citation
+validity is not factual support" above). In the recorded Ollama runs a real id was
+attached to a source that did not support the sentence (see below). Nothing in
+DevBridge detects this, so do not treat a citation as proof of support.
+
+**Local test results (one machine, one question, single runs).** Question: "What is
+the difference between props and state in React?", project 2, `qwen2.5:3b`,
+React.pdf, through the real `/ask` endpoint.
+
+| Evidence chunks | Irrelevant sources cited | Generation | Prompt / output tokens |
+|---|---|---|---|
+| 8 | 2 (useMemo vs React.memo, prop drilling) | 110.7 s | 2,756 / 142 |
+| 2 | 1 (useMemo vs React.memo) | 22.3 s | 903 / 108 |
+| 1 | 0 | 38.1 s | 767 / 102 |
+
+The answer text was correct in all three runs because the first chunk contained the
+answer. The timings are not comparable (warm-up and load varied). This is a small
+sample and says nothing about general answer quality, other questions or other
+models; answer quality was not evaluated.
+
+**Other limitations.**
+
+- No retries: `LLM_MAX_RETRIES` applies to Anthropic only.
+- Errors: server down is `llm_unavailable` (503), timeout `llm_timeout` (504),
+  model not pulled or wrong URL `llm_not_configured` (503), busy server
+  `llm_rate_limited` (429), unusable body `llm_invalid_response` (502).
+- Ordinary tests use mocked HTTP. The real-Ollama runs above were manual, are not
+  automated and do not run in CI.
 
 ## Frontend
 

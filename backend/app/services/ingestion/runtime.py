@@ -33,6 +33,8 @@ from backend.app.services.ingestion.vector_store import (
     VectorStore,
 )
 from backend.app.services.llm.anthropic_provider import AnthropicProvider
+from backend.app.services.llm.errors import LLMNotConfiguredError
+from backend.app.services.llm.ollama_provider import OllamaProvider
 from backend.app.services.llm.provider import LLMProvider
 from backend.app.services.llm.tokens import ApproxTokenCounter, TokenCounter
 from backend.app.services.retrieval.errors import SearchBusyError
@@ -104,6 +106,19 @@ class IngestionRuntime:
             except ValueError:
                 logger.error("Invalid LLM configuration; /ask is disabled.")
                 return None
+            if config.provider == "ollama":
+                # Local server, no key. Nothing is sent to Anthropic.
+                try:
+                    self._llm = OllamaProvider(
+                        base_url=settings.OLLAMA_BASE_URL,
+                        model=config.model,
+                        num_ctx=config.context_window,
+                        timeout_seconds=config.timeout_seconds,
+                    )
+                except (LLMNotConfiguredError, ValueError):
+                    logger.error("Invalid Ollama configuration; /ask is disabled.")
+                    return None
+                return self._llm
             if config.provider != "anthropic":
                 logger.error("Unsupported LLM provider configured.")
                 return None

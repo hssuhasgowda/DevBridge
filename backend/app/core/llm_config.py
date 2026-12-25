@@ -26,6 +26,16 @@ class LLMConfig:
     token_preflight: bool = settings.LLM_TOKEN_PREFLIGHT
 
     def __post_init__(self) -> None:
+        if self.provider == "ollama":
+            # LLM_MODEL defaults to a Claude model, so OLLAMA_MODEL applies
+            # unless a different model was passed explicitly. The window is
+            # the num_ctx sent to Ollama, which would otherwise be its own
+            # (small) default. Ollama has no token-counting endpoint.
+            if self.model == settings.LLM_MODEL:
+                object.__setattr__(self, "model", settings.OLLAMA_MODEL)
+            if self.context_window <= 0:
+                object.__setattr__(self, "context_window", settings.OLLAMA_NUM_CTX)
+            object.__setattr__(self, "token_preflight", False)
         known = KNOWN_MODEL_LIMITS.get(self.model)
         if self.context_window <= 0:
             if known is None:

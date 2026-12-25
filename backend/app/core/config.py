@@ -96,6 +96,22 @@ def _float_env(name: str, default: float) -> float:
     return float(os.getenv(name, str(default)))
 
 
+# Evidence chunks sent to the model when ASK_MAX_EVIDENCE_CHUNKS is not set.
+# A small local model (Ollama) cited unrelated extra chunks in the tested
+# cases, so it starts at 1; Anthropic keeps 8. An explicit value always wins.
+DEFAULT_EVIDENCE_CHUNKS = 8
+DEFAULT_OLLAMA_EVIDENCE_CHUNKS = 1
+
+
+def _evidence_chunks(provider: str) -> int:
+    default = (
+        DEFAULT_OLLAMA_EVIDENCE_CHUNKS
+        if provider == "ollama"
+        else DEFAULT_EVIDENCE_CHUNKS
+    )
+    return _int_env("ASK_MAX_EVIDENCE_CHUNKS", default)
+
+
 class Settings:
     DB_HOST: str = os.getenv("DB_HOST", "localhost")
     DB_PORT: int = int(os.getenv("DB_PORT", "5432"))
@@ -195,9 +211,16 @@ class Settings:
     # extra, unbilled but rate-limited API call per request).
     LLM_TOKEN_PREFLIGHT: bool = os.getenv("LLM_TOKEN_PREFLIGHT", "0") == "1"
 
+    # Ollama (LLM_PROVIDER=ollama). No API key is involved. OLLAMA_NUM_CTX is
+    # the context window sent with every request and the window DevBridge
+    # budgets against when LLM_CONTEXT_WINDOW is 0.
+    OLLAMA_BASE_URL: str = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+    OLLAMA_MODEL: str = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
+    OLLAMA_NUM_CTX: int = _int_env("OLLAMA_NUM_CTX", 8192)
+
     ASK_EVIDENCE_TOKEN_BUDGET: int = _int_env("ASK_EVIDENCE_TOKEN_BUDGET", 6000)
     ASK_HISTORY_TOKEN_BUDGET: int = _int_env("ASK_HISTORY_TOKEN_BUDGET", 1500)
-    ASK_MAX_EVIDENCE_CHUNKS: int = _int_env("ASK_MAX_EVIDENCE_CHUNKS", 8)
+    ASK_MAX_EVIDENCE_CHUNKS: int = _evidence_chunks(LLM_PROVIDER)
     ASK_RETRIEVAL_LIMIT: int = _int_env("ASK_RETRIEVAL_LIMIT", 12)
     ASK_MIN_RERANK_SCORE: float = _float_env("ASK_MIN_RERANK_SCORE", -4.0)
     ASK_RECENT_MESSAGES: int = _int_env("ASK_RECENT_MESSAGES", 6)
