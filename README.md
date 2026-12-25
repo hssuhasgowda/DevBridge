@@ -8,7 +8,7 @@ The goal is to reduce repeated investigation and make existing engineering knowl
 
 ## Current Development Status
 
-**Phase:** Backend Foundation, with Milestone 2 hardening in progress
+**Phase:** Backend Foundation (Milestones 2 to 4 implemented) plus the React frontend MVP
 
 Implemented:
 - FastAPI backend
@@ -23,9 +23,11 @@ Implemented:
 - Pydantic request and response validation
 - Automated API, service, repository, Unit of Work, safety, integration and migration-chain tests
 - Document ingestion (Milestone 3A): PDF upload and validation, extraction, chunking, local BGE-small embeddings, incremental comparison, Qdrant storage and PostgreSQL/Qdrant reconciliation (see "Document ingestion")
-- Ruff linting and a GitHub Actions workflow (`.github/workflows/ci.yml`)
+- Hybrid retrieval (`POST /search`) and grounded answers (`POST /ask`); see "Hybrid retrieval" and "Grounded answers"
+- React frontend (`frontend/`, commit `58bddad7418ab35bd76bcbe3444e2e7d662adc72`): six pages integrated with the backend API; see "Frontend"
+- Ruff linting and a GitHub Actions workflow (`.github/workflows/ci.yml`) covering the backend only
 
-**Test status (locally verified in part; GitHub Actions not yet verified):**
+**Test status (backend verified locally and in GitHub Actions; frontend verified locally only):**
 
 The existing `StarletteDeprecationWarning` from `fastapi/testclient.py` (Starlette
 prefers `httpx2` over `httpx`) appears in each run and is not a test failure.
@@ -55,11 +57,19 @@ run. The integration and migration runs need their process environment variables
   `test_migration_safety.py` and `test_environment_loading.py` passed (324 tests).
 - **Lint and static checks:** `ruff check .` was clean, the AST syntax check of
   47 files passed, and `pip check` reports no broken requirements.
-- **Not verified:** the GitHub Actions workflow (`.github/workflows/ci.yml`) has
-  **not** been run on GitHub, so there is no CI result. Its job isolation,
-  artifact uploads and report minimums (927 / 2 / 1) are untested, and the
-  `DEVBRIDGE_CI_DB_PASSWORD` secret's existence and rotation have not been
-  confirmed. The work is therefore **not** declared complete.
+- **Backend CI:** the GitHub Actions workflow (`.github/workflows/ci.yml`) has run
+  successfully with all four jobs passing (lint, ordinary database tests,
+  real-commit integration tests, destructive migration-chain test): run
+  50038198835 for commit `e65373a` and run 51742945582 for commit `58bddad`.
+  The `DEVBRIDGE_CI_DB_PASSWORD` secret exists (confirmed by the repository
+  owner); its rotation has not been confirmed.
+- **Frontend checks:** `npm run build`, `npm run typecheck` and `npm run lint`
+  passed locally (Node 26.15.0). The workflow has **no frontend job**, so none of
+  these checks ran in CI, and the frontend has no automated tests.
+- **Not verified in a browser session:** interactive flows (dialogs, form
+  submission, drag and drop), a real PDF upload through the UI, and a successful
+  `/ask` answer with citations. No real LLM answer has been produced through the
+  frontend.
 
 ## Technology Stack
 
@@ -79,7 +89,10 @@ run. The integration and migration runs need their process environment variables
 | Vector database | Qdrant (qdrant-client) |
 | PDF extraction | pypdf |
 | Linting | Ruff |
-| CI | GitHub Actions |
+| CI | GitHub Actions (backend jobs only) |
+| Frontend | React 19, TypeScript 6, Vite 8 |
+| Frontend styling and UI | Tailwind CSS 4, Lucide React, Recharts |
+| Frontend data and routing | Axios, React Router 7 |
 
 ## Project Structure
 
@@ -134,6 +147,20 @@ DevBridge/
 │   ├── verify_orm.py
 │   └── verify_schema.py
 │
+├── frontend/
+│   ├── public/
+│   ├── src/
+│   │   ├── api/          # Axios client and one module per backend area
+│   │   ├── components/   # layout, common, assistant, documents, knowledge, search, dashboard
+│   │   ├── context/      # toast and session providers
+│   │   ├── hooks/
+│   │   ├── pages/        # Overview, Assistant, Search, Documents, Knowledge, Conversations
+│   │   ├── types/        # TypeScript mirrors of the backend schemas
+│   │   └── utils/
+│   ├── .env.example      # VITE_API_BASE_URL and VITE_PROXY_TARGET (commented)
+│   ├── package.json
+│   └── vite.config.ts
+│
 ├── migrations/
 │   ├── env.py
 │   └── versions/
@@ -152,6 +179,7 @@ DevBridge/
 
 - Python 3.14.6 (current development environment)
 - PostgreSQL 18
+- Node.js 20.19 or later, or 22.12 or later (Vite 8 requirement; the frontend was built with 26.15.0). Needed for `frontend/` only.
 - Git
 - Visual Studio Code (recommended)
 
@@ -306,7 +334,7 @@ authorisation variables are honoured only from the process environment, never
 from `.env`. Run one category at a time, and pin `DB_HOST`, `DB_PORT` and
 `DB_NAME` in the same shell so the application configuration can never point at
 the development database. Results and commands above were verified locally;
-GitHub Actions has not run.
+the backend jobs also passed in GitHub Actions (see "Continuous integration").
 
 Check installed dependency compatibility:
 
@@ -543,8 +571,11 @@ deliberately, in review, when tests are added or removed. The database password
 secret is exposed only to the steps that connect to a database (the Alembic
 provisioning step and the pytest steps), not to the whole job. The `checkout`,
 `setup-python` and `upload-artifact` actions are pinned to commit SHAs with
-version comments. The workflow has not run on GitHub yet, and the secret's
-existence and rotation have not been confirmed.
+version comments. The workflow has run on GitHub: all four jobs passed for
+commit `e65373a` (run 50038198835) and for commit `58bddad` (run
+51742945582). The secret exists; its rotation has not been confirmed. The
+workflow contains **no frontend job**, so the frontend build, typecheck and lint
+are not checked in CI.
 
 ## Document ingestion (Milestone 3A)
 
@@ -558,7 +589,7 @@ PDF upload -> validation -> extraction (pypdf) -> normalisation -> structure
   -> PostgreSQL + Qdrant synchronisation -> version marked completed
 ```
 
-Retrieval, LLM answers and the frontend are not implemented.
+At Milestone 3A retrieval, LLM answers and the frontend were not yet implemented; they are described in the sections below.
 
 **Document identity.** A document is the project plus its normalised filename.
 `document_id` names a document explicitly. A filename that matches an existing
@@ -891,6 +922,82 @@ create the conversation tables. The migration-chain test was updated for the
 new head and passed against `devbridge_migration_test_db` on 2026-12-17; the
 migration was applied to `devbridge_db` on 2026-12-17: the schema was stamped at `62bf70955f2d` (it matched that revision exactly), then `alembic upgrade head` ran, so `devbridge_db` is at `e7b1c5d93a42`. Existing projects and records were untouched and `DevBridge Default Project` was added as project id 2.
 
+## Frontend
+
+A React single-page application in `frontend/` (commit `58bddad7418ab35bd76bcbe3444e2e7d662adc72`). It calls the
+existing backend API only; no backend code or schema was changed for it.
+
+**Stack.** React 19, TypeScript 6 (pinned below 6.1 for `typescript-eslint`), Vite 8,
+Tailwind CSS 4, Axios, React Router 7, Lucide React and Recharts. Routes are
+code-split with `React.lazy`.
+
+**Pages.**
+
+| Page | Route | What it does |
+|---|---|---|
+| Overview | `/` | Knowledge record count, recent records and records by technology (live API). Document and conversation counts cover the current browser session only. |
+| AI Assistant | `/assistant` | Chat over `POST /ask`. Shows citations as clickable `[S1]` markers, source cards, the insufficient-evidence state with its reason, degraded-retrieval warnings and a collapsible retrieval summary. Reports `llm_not_configured` (HTTP 503) when the server has no `ANTHROPIC_API_KEY`. |
+| Search | `/search` | `POST /search` with rerank toggle and optional limit, project and document filters. Result cards show highlighted terms, pages and scores. |
+| Documents | `/documents` | PDF upload (type and 20 MB checks, progress), result cards with version, decision and chunk counts, and reconcile by document id. |
+| Knowledge Base | `/knowledge` | Create, read, update and delete (`/knowledge`), with the backend field limits enforced in the form and a client-side text and technology filter. |
+| Conversations | `/conversations` | Conversations created in this session, plus open by conversation id and project id (`GET` and `DELETE /conversations/{id}`). |
+
+**Backend connection and the `/api` proxy.** The backend has no CORS middleware.
+In development the browser therefore calls `/api/*`, and the Vite dev server
+strips the `/api` prefix and forwards the request to `VITE_PROXY_TARGET`
+(default `http://localhost:8000`). A production build has no proxy: set
+`VITE_API_BASE_URL` at build time and either add CORS to the backend or serve both
+behind one origin. Neither is configured in this repository.
+
+**Install and run (development).** The README's backend command uses port 8001,
+but the proxy defaults to port 8000. Either start the backend on 8000, or point
+the proxy at 8001 in `frontend/.env.local` (git-ignored):
+
+```powershell
+# terminal 1, project root (use --port 8000 to match the proxy default)
+python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8001
+
+# terminal 2
+cd frontend
+npm install
+# only if the backend is on 8001: write the proxy target (file is git-ignored)
+"VITE_PROXY_TARGET=http://127.0.0.1:8001" | Out-File -Encoding ascii .env.local
+npm run dev
+```
+
+The app is served at `http://localhost:5173`. Other scripts: `npm run build`,
+`npm run typecheck` and `npm run lint`. `GET /health` is polled every 20 seconds
+for the status indicator in the top bar.
+
+**Limitations.**
+
+- **Session-only lists.** The backend has no endpoint that lists documents or
+  conversations. The UI keeps the uploads and conversations it created in
+  `sessionStorage`, so they disappear when the tab closes. Earlier documents and
+  conversations are reachable only by id.
+- **Chat messages** live in memory and survive navigation but not a page refresh;
+  a conversation can be reloaded from the server by id.
+- **No streaming, no authentication, no projects endpoints.** Project ids are
+  entered by hand where needed. The knowledge list is not project-scoped.
+- **Restored answers** show text, status and citation names but no excerpts,
+  because the server does not store excerpts.
+- **Failed uploads** return no document id, so a stalled ingestion can be
+  reconciled only if its id is known.
+
+**Verification status.**
+
+- `npm run build`, `npm run typecheck` and `npm run lint` passed locally (Node
+  26.15.0, 0 errors, 0 warnings).
+- Against a running backend and the Vite proxy, these responses were checked:
+  `GET /health` (200), `GET /knowledge` (200), an invalid `POST /knowledge` (422 with
+  field errors), an unknown knowledge id (404), a non-PDF upload (415), an unknown
+  conversation (404), and `POST /ask` without a key (503 `llm_not_configured`). A
+  search request through the browser returned a real response.
+- **Not tested:** interactive flows, a real PDF upload and reconcile through the
+  UI, a successful `/ask` answer with citations, and any real LLM output.
+- **No frontend automated tests exist, and CI has no frontend job.** None of the
+  frontend checks above ran in GitHub Actions.
+
 ## Core Design Principles
 
 - Modular monolith architecture.
@@ -916,8 +1023,8 @@ migration was applied to `devbridge_db` on 2026-12-17: the schema was stamped at
 
 The following technologies are planned for evaluation and are not yet implemented:
 
-- LLM integration: To be selected
-- Frontend: React and TypeScript
+- LLM evaluation: Validate real provider calls, answer quality, citation accuracy and failure handling.
+- Frontend CI job (build, typecheck and lint) and frontend automated tests
 - Hybrid retrieval: Vector and keyword search
 
 ## Project Repository

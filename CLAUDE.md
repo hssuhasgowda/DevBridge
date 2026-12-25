@@ -15,7 +15,7 @@ DevBridge is being developed as a focused MVP, not as a generic chatbot.
 
 ## 2. Current Development Status
 
-The project is in the Backend Foundation phase, with Milestone 2 hardening in progress.
+The project has the backend foundation (Milestones 2 to 4) and a React frontend MVP in `frontend/`.
 
 Implemented:
 - FastAPI backend.
@@ -28,11 +28,12 @@ Implemented:
 - Soft-delete support with a temporary system actor (`system:devbridge`).
 - Pydantic validation.
 - Alembic migrations (initial schema, default-project seed, document ingestion tables).
-- Milestone 3A document ingestion: document, version and chunk models; migration `c4a9e2b7d315` (migration-chain test passed against `devbridge_migration_test_db` on 2026-12-09: base -> head -> base -> head; CI not run); PDF validation (signature within the first 1,024 bytes), pypdf extraction behind a replaceable interface, normalisation, hashing, token-budgeted chunking; local `BAAI/bge-small-en-v1.5` embeddings (Sentence Transformers, 384 dimensions); identity-based incremental comparison; one shared Qdrant collection (cosine, deterministic point ids); claim/synchronise/complete consistency protocol with lease, retry and `reconcile`; `POST /documents` and `POST /documents/{id}/reconcile`. Details in README ("Document ingestion"). Milestone 3B hybrid retrieval: `POST /search` (query classification and decomposition, exact identifier lookup, dense BGE, BM25 sparse vector, RRF, PostgreSQL eligibility, cross-encoder reranking, degradation reporting, per-stage timings); a collection created before 3B lacks the sparse vector and needs a new `QDRANT_COLLECTION` plus `rebuild_vectors` (README, "Hybrid retrieval"); `backend/evaluation/` holds a synthetic evaluation. HNSW is configured but not exercised (local Qdrant is exact search). Milestone 4 grounded answers: `POST /ask` (Anthropic SDK, default `claude-haiku-4-5-20251001`, key only from `ANTHROPIC_API_KEY` in the process environment), evidence and history token budgeting, versioned prompt, citation validation and insufficient-evidence fallback, project-scoped PostgreSQL conversations with rolling summary (migration `e7b1c5d93a42`, migration-tested and applied to `devbridge_db` on 2026-12-17), `backend/evaluation/generation/`. No streaming, no per-user authentication (isolation is by project and conversation id), no real-model run has been made. See README ("Grounded answers"). The real model has been exercised once outside the test suite; ordinary tests use fakes and in-memory Qdrant.
-- Ruff linting (`pyproject.toml`) and a GitHub Actions workflow with isolated jobs.
+- Milestone 3A document ingestion: document, version and chunk models; migration `c4a9e2b7d315` (migration-chain test passed against `devbridge_migration_test_db` on 2026-12-09: base -> head -> base -> head; later also passed in CI); PDF validation (signature within the first 1,024 bytes), pypdf extraction behind a replaceable interface, normalisation, hashing, token-budgeted chunking; local `BAAI/bge-small-en-v1.5` embeddings (Sentence Transformers, 384 dimensions); identity-based incremental comparison; one shared Qdrant collection (cosine, deterministic point ids); claim/synchronise/complete consistency protocol with lease, retry and `reconcile`; `POST /documents` and `POST /documents/{id}/reconcile`. Details in README ("Document ingestion"). Milestone 3B hybrid retrieval: `POST /search` (query classification and decomposition, exact identifier lookup, dense BGE, BM25 sparse vector, RRF, PostgreSQL eligibility, cross-encoder reranking, degradation reporting, per-stage timings); a collection created before 3B lacks the sparse vector and needs a new `QDRANT_COLLECTION` plus `rebuild_vectors` (README, "Hybrid retrieval"); `backend/evaluation/` holds a synthetic evaluation. HNSW is configured but not exercised (local Qdrant is exact search). Milestone 4 grounded answers: `POST /ask` (Anthropic SDK, default `claude-haiku-4-5-20251001`, key only from `ANTHROPIC_API_KEY` in the process environment), evidence and history token budgeting, versioned prompt, citation validation and insufficient-evidence fallback, project-scoped PostgreSQL conversations with rolling summary (migration `e7b1c5d93a42`, migration-tested and applied to `devbridge_db` on 2026-12-17), `backend/evaluation/generation/`. No streaming, no per-user authentication (isolation is by project and conversation id), no real-model run has been made. See README ("Grounded answers"). The real model has been exercised once outside the test suite; ordinary tests use fakes and in-memory Qdrant.
+- React frontend in `frontend/` (commit `58bddad7418ab35bd76bcbe3444e2e7d662adc72`): six pages (Overview, AI Assistant, Search, Documents, Knowledge Base, Conversations) integrated with the real API through one Axios client; Vite, React 19, TypeScript 6, Tailwind 4, React Router 7, Lucide, Recharts. Development uses a Vite `/api` proxy because the backend has no CORS. Documents and conversations are session-only in the UI because the backend has no list endpoints. No streaming and no authentication. No frontend automated tests. Build, typecheck and lint passed locally; interactive flows, real PDF upload through the UI and a successful `/ask` answer were not tested. See README ("Frontend").
+- Ruff linting (`pyproject.toml`) and a GitHub Actions workflow with isolated jobs (backend only; no frontend job).
 - Automated tests: ordinary database-backed, opt-in integration and opt-in migration-chain.
 
-Test status (locally verified in part; GitHub Actions not yet verified):
+Test status (backend verified locally and in GitHub Actions; frontend verified locally only):
 - Collection: 930 tests, 927 ordinary, 2 integration (`-m integration`), 1 migration
   (`-m migration`), no overlap, no collection errors.
 - Ordinary suite: `python -m pytest` against `devbridge_test_db` gave **927 passed, 0 failed,
@@ -44,16 +45,19 @@ Test status (locally verified in part; GitHub Actions not yet verified):
   record was soft-deleted by cleanup.
 - Migration test: 1 passed, 0 failed, 0 skipped against `devbridge_migration_test_db` on
   2026-12-17 (`base -> head -> base -> head`, finishing at `e7b1c5d93a42`, including the
-  conversation tables), after the safety changes. Not re-run in CI.
+  conversation tables), after the safety changes. Also passed in CI (see below).
 - Targeted database-free tests (`test_database_safety.py`, `test_migration_safety.py`,
   `test_environment_loading.py`): 324 passed. `ruff check .`, an AST syntax check of 47 files
   and `pip check` were clean. The existing Starlette/httpx `StarletteDeprecationWarning`
   appears in runs and is not a failure.
-- NOT verified: the GitHub Actions workflow has not run, so there is no CI result and its
-  job isolation, artifact uploads and report minimums (927 / 2 / 1) are untested. The
-  `DEVBRIDGE_CI_DB_PASSWORD` secret's existence and rotation are unconfirmed. Do not report
-  CI as passing, and do not describe the work as complete, until the workflow has run
-  successfully on GitHub.
+- CI (GitHub Actions, backend only): all four jobs (lint, ordinary database tests,
+  integration tests, destructive migration-chain test) passed in run 50038198835 for commit
+  `e65373a` and in run 51742945582 for commit `58bddad`. The
+  `DEVBRIDGE_CI_DB_PASSWORD` secret exists; its rotation is unconfirmed. The workflow has NO
+  frontend job: never imply that the frontend build, typecheck or lint ran in CI.
+- Frontend (local only): `npm run build`, `npm run typecheck` and `npm run lint` passed with
+  Node 26.15.0. Not tested: interactive flows, real PDF upload through the UI, a successful
+  `/ask` answer, any real LLM output. There are no frontend automated tests.
 - CI prerequisite: the workflow needs a GitHub repository secret named
   `DEVBRIDGE_CI_DB_PASSWORD` (Settings -> Secrets and variables -> Actions), containing only
   letters and digits because it is embedded in PostgreSQL connection URLs. It is exposed only
@@ -91,7 +95,7 @@ the intended database and verify the live target first. The migration test is de
 Planned:
 - RAG-based engineering knowledge Q&A.
 - Similar historical task discovery.
-- React and TypeScript frontend.
+- Frontend CI job and frontend automated tests.
 
 Do not describe planned functionality as already implemented.
 
@@ -110,8 +114,9 @@ Do not describe planned functionality as already implemented.
 - Ruff (linting)
 - GitHub Actions (CI)
 - Sentence Transformers, Qdrant, pypdf (ingestion)
+- Frontend (`frontend/`): React 19, TypeScript 6, Vite 8, Tailwind CSS 4, Axios, React Router 7, Lucide React, Recharts, ESLint 10 with typescript-eslint
 
-Qdrant (qdrant-client), Sentence Transformers (BAAI/bge-small-en-v1.5), pypdf and python-multipart are implemented for ingestion. An LLM provider, React and TypeScript are not yet part of the implemented MVP.
+Qdrant (qdrant-client), Sentence Transformers (BAAI/bge-small-en-v1.5), pypdf and python-multipart are implemented for ingestion. The Anthropic SDK is used for `/ask`; the React and TypeScript frontend is implemented in `frontend/`.
 
 ## 4. Architecture Principles
 
@@ -129,6 +134,24 @@ Maintain separation of responsibilities:
 Follow the existing project structure and conventions before introducing new abstractions.
 
 Do not introduce microservices or unnecessary infrastructure.
+
+### Repository layout
+
+- `backend/app/`: FastAPI application (api, schemas, services, repositories, models, core).
+- `backend/tests/`, `backend/evaluation/`: tests and evaluation harnesses.
+- `migrations/`: Alembic.
+- `frontend/`: React single-page application (own `package.json`, own `.gitignore`).
+- `.github/workflows/ci.yml`: backend jobs only.
+
+### Frontend architecture
+
+- `frontend/src/api/`: one central Axios instance (`client.ts`, `ApiError` parsing the three backend error shapes) and one module per backend area. Components never call Axios directly.
+- `frontend/src/types/api.ts` mirrors the Pydantic schemas; update it when a schema changes.
+- `frontend/src/pages/`: route components (code-split). `components/`: presentational pieces grouped by feature. `context/`: toasts and session state (uploads, conversations, chat). `hooks/`, `utils/`: shared helpers.
+- The backend has no CORS. Development calls `/api/*`, and the Vite proxy (`VITE_PROXY_TARGET`, default `http://localhost:8000`) forwards it. Production builds need `VITE_API_BASE_URL` plus backend CORS or a same-origin proxy; neither exists yet.
+- Documents and conversations are listed from `sessionStorage` because the backend has no list endpoints. Do not present these lists as server state.
+- Never put secrets or API keys in frontend code or `VITE_*` variables. The LLM key stays in the backend process environment.
+- Commands (from `frontend/`): `npm install`, `npm run dev`, `npm run build`, `npm run typecheck`, `npm run lint`.
 
 ## 5. Database Guidelines
 
